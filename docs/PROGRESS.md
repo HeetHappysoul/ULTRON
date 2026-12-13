@@ -14,3 +14,9 @@
 - Updated `README.md` (`Status: T01`) and added `config.toml`, `src/ultron/config.py`, `src/ultron/telemetry.py`, `tests/test_config.py`, and `tests/test_telemetry.py` using Python 3.11 standard library only.
 - Verified `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m pytest` pass locally with all tests isolated to `tmp_path`.
 - Updated `AGENTS.md` with auto-push task branch rule, re-ran `ruff` + `pytest`, and pushed `task/T01-config-telemetry` for review.
+
+## 2026-12-13 | T02 — Action format (the "order form")
+- Executed `APPROVED T01`: merged `task/T01-config-telemetry` into `main` (`989824b`) and pushed `origin/main`.
+- Created branch `task/T02-actions` from `main`.
+- Implemented `ActionType`, `Action`, `ActionError`, `parse_action`, and `safe_parse` in `src/ultron/actions.py` using stdlib only.
+- Added comprehensive validation and fallback tests in `tests/test_actions.py`, and updated `README.md` to `Status: T02`.

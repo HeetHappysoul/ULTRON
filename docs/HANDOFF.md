@@ -1,9 +1,9 @@
 # Handoff
 
-- **Current task:** T01 — Config loader + latency telemetry
-- **Branch:** `task/T01-config-telemetry`
-- **Done:** Merged & pushed T00 to `origin/main`; completed T01 (`config.toml`, `src/ultron/config.py`, `src/ultron/telemetry.py`, `tests/test_config.py`, `tests/test_telemetry.py`), updated `AGENTS.md` (fewer-round-trips, Rule 8, auto-push task branches) and `README.md` (`Status: T01`), verified `ruff check .` + `pytest` pass locally, and pushed `task/T01-config-telemetry`.
-- **Exact next step:** Merge `task/T01-config-telemetry` into `main` and push `main` upon `APPROVED T01`, or apply fixes on `CHANGES T01: <notes>`.
-- **Waiting on:** Review (`APPROVED T01` or `CHANGES T01: ...`)
+- **Current task:** T02 — Action format (the "order form")
+- **Branch:** `task/T02-actions`
+- **Done:** Merged & pushed T01 to `origin/main` (`989824b`); implemented `src/ultron/actions.py` (`ActionType`, frozen `Action` with `MappingProxyType` args and `to_dict()`, `ActionError`, `parse_action()`, `safe_parse()`) and `tests/test_actions.py`, updated `README.md` (`Status: T02`), verified `ruff` + `pytest`, and pushed `task/T02-actions`.
+- **Exact next step:** Merge `task/T02-actions` into `main` and push `main` upon `APPROVED T02`, or fix on `CHANGES T02: <notes>`.
+- **Waiting on:** Review (`APPROVED T02` or `CHANGES T02: ...`)
 - **Open questions:** None
-- **Updated:** 2026-12-13 18:59 +05:30
+- **Updated:** 2026-12-13 19:03 +05:30
