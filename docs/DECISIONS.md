@@ -7,3 +7,9 @@
 ## 2026-12-13 | T00 | Python 3.11 alongside existing Python 3.14
 - **Choice:** Keep Python 3.14 as the user's default `py` runtime and PATH entry, and target Python 3.11 explicitly via `py -3.11 -m venv .venv`.
 - **Why:** Preserves the user's existing global Python environment while satisfying T00 and Rule 7 isolation.
+
+## 2026-12-13 | T01 | Config validation and logging handler preservation
+- **Choice:** Reject missing required sections/keys and empty/whitespace-only string values with `ConfigError` alongside unknown sections/keys, wrong types, and invalid `log_level`.
+- **Why:** Prevents silent runtime failures downstream from blank `log_dir` or `latency_file` values.
+- **Choice:** `setup_logging()` sets the root logger level and only attaches a `StreamHandler` when `type(h) is logging.StreamHandler` is absent.
+- **Why:** Avoids duplicate console handlers on repeated calls and avoids removing pytest's `caplog` handler during tests.

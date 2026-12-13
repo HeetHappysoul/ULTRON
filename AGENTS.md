@@ -20,7 +20,9 @@ Anything else, or anything unclear: ASK. Don't guess.
 - `GO Txx` -> work on branch `task/Txx-<name>`, committing LOCALLY -> TASK REPORT -> STOP.
 - `PUSH` -> push that branch only -> STOP.
 - `CHANGES` -> fix on the same branch -> report -> STOP (wait for PUSH).
-- `APPROVED` -> merge into `main` locally -> report -> STOP (wait for PUSH).
+- `APPROVED Txx` -> merge the task branch into `main` AND push `main`, then wait. One command instead of two.
+- One message may contain several commands, separated by commas or new lines (e.g. `APPROVED T00, GO T01`). Run them in order. Stop at the first one that fails or needs a decision.
+- Only stop to ask if: a rule would be broken, it needs `YES DELETE` or `YES RUN`, or the spec is genuinely ambiguous. If a step follows directly from the human's commands, just do it and mention it in the report.
 
 ## HARD RULES (Turbo mode is on)
 1. Never push, merge, or touch GitHub without the exact command.
@@ -46,6 +48,7 @@ Anything else, or anything unclear: ASK. Don't guess.
    - Record every installed package and version in `pyproject.toml`, and log each install in `docs/SYSTEM_CHANGES.md` (`Undo: pip uninstall <pkg>`).
    - Non-Python software (Ollama, CUDA, drivers, winget anything) is NOT covered by the venv: medium risk, log it, wait for `YES RUN`.
    - `.venv` must stay in `.gitignore` and never be committed.
+8. Installers and package managers: always pass non-interactive flags (e.g. `--accept-source-agreements --accept-package-agreements` for winget). Never pipe installer output through filters; it can hide prompts and hang.
 
 ## ANTI-HALLUCINATION
 - Touch only the files the task needs. No drive-by refactors or extras.

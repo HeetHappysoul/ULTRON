@@ -1,0 +1,6 @@
+[app]
+log_level = "INFO"
+
+[telemetry]
+log_dir = "logs"
+latency_file = "latency.jsonl"

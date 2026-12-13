@@ -6,3 +6,10 @@
 - Added `pyproject.toml` (`ultron` package, `src` layout, Python `>=3.11`, dev deps `pytest==9.2.0` and `ruff==0.17.7` only), `src/ultron/__init__.py` (`__version__ = "0.0.1"`), `tests/test_smoke.py`, `.gitignore`, `README.md` (`Status: T00`), and `.github/workflows/ci.yml`.
 - Created local `.venv` via `py -3.11 -m venv .venv` after Python 3.11 was installed by the user, verified `sys.prefix`, and installed `pytest==9.2.0` and `ruff==0.17.7`.
 - Verified `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m pytest` both pass locally.
+
+## 2026-12-13 | T01 — Config loader + latency telemetry
+- Executed `APPROVED T00`: merged `task/T00-repo-skeleton` into `main` and pushed `origin/main` (`2b56e25`).
+- Created branch `task/T01-config-telemetry` from `main`.
+- Updated `AGENTS.md` with the fewer-round-trips loop update and Rule 8 (non-interactive installer flags).
+- Updated `README.md` (`Status: T01`) and added `config.toml`, `src/ultron/config.py`, `src/ultron/telemetry.py`, `tests/test_config.py`, and `tests/test_telemetry.py` using Python 3.11 standard library only.
+- Verified `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m pytest` pass locally with all tests isolated to `tmp_path`.
