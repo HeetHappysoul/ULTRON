@@ -40,6 +40,7 @@ _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
 }
 
 _NONE_REASON_MAX_LEN = 200
+_MAX_JSON_PAYLOAD_CHARS = 4096
 
 
 def _has_control_chars(value: str) -> bool:
@@ -88,10 +89,14 @@ class Action:
 def parse_action(data: dict[str, Any] | str) -> Action:
     """Parse and strictly validate an action from a dict or JSON string."""
     if isinstance(data, str):
+        if len(data) > _MAX_JSON_PAYLOAD_CHARS:
+            raise ActionError("payload too large")
         try:
             payload = json.loads(data)
         except json.JSONDecodeError as exc:
             raise ActionError(f"Invalid JSON: {exc.msg}") from exc
+        except RecursionError as exc:
+            raise ActionError("Invalid JSON: nesting too deep") from exc
     else:
         payload = data
 

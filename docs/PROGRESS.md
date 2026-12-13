@@ -20,3 +20,4 @@
 - Created branch `task/T02-actions` from `main`.
 - Implemented `ActionType`, `Action`, `ActionError`, `parse_action`, and `safe_parse` in `src/ultron/actions.py` using stdlib only.
 - Added comprehensive validation and fallback tests in `tests/test_actions.py`, and updated `README.md` to `Status: T02`.
+- Fixed `CHANGES T02`: rejected `str` payloads > 4096 chars before `json.loads` and converted `RecursionError` to `ActionError` in `src/ultron/actions.py`, with matching tests in `tests/test_actions.py`.

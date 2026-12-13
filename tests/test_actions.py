@@ -163,6 +163,9 @@ def test_action_boundary_lengths_after_strip() -> None:
         123,
         {"action": "a" * 300},
         {"action": "bad\n\x00action"},
+        "[" * 100000,
+        "a" * 5000,
+        "[" * 2000,
     ],
 )
 def test_safe_parse_returns_none_action_on_garbage(garbage: Any) -> None:
@@ -171,3 +174,21 @@ def test_safe_parse_returns_none_action_on_garbage(garbage: Any) -> None:
     assert action.args["reason"].startswith("invalid: ")
     assert len(action.args["reason"]) <= 200
     assert parse_action(action.to_dict()) == action
+
+
+@pytest.mark.parametrize(
+    "oversized_or_deep",
+    [
+        "[" * 100000,
+        "a" * 5000,
+        "[" * 2000,
+    ],
+)
+def test_parse_action_rejects_oversized_and_deeply_nested_json(
+    oversized_or_deep: str,
+) -> None:
+    with pytest.raises(ActionError):
+        parse_action(oversized_or_deep)
+    fallback = safe_parse(oversized_or_deep)
+    assert fallback.kind is ActionType.NONE
+    assert fallback.args["reason"].startswith("invalid: ")
