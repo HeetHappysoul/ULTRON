@@ -13,3 +13,4 @@
 - Updated `AGENTS.md` with the fewer-round-trips loop update and Rule 8 (non-interactive installer flags).
 - Updated `README.md` (`Status: T01`) and added `config.toml`, `src/ultron/config.py`, `src/ultron/telemetry.py`, `tests/test_config.py`, and `tests/test_telemetry.py` using Python 3.11 standard library only.
 - Verified `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m pytest` pass locally with all tests isolated to `tmp_path`.
+- Updated `AGENTS.md` with auto-push task branch rule, re-ran `ruff` + `pytest`, and pushed `task/T01-config-telemetry` for review.

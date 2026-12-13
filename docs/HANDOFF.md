@@ -2,8 +2,8 @@
 
 - **Current task:** T01 — Config loader + latency telemetry
 - **Branch:** `task/T01-config-telemetry`
-- **Done:** Merged & pushed T00 to `origin/main`; on `task/T01-config-telemetry`, updated `AGENTS.md` (fewer-round-trips rule + Rule 8) and `README.md` (`Status: T01`), added `config.toml`, `src/ultron/config.py`, `src/ultron/telemetry.py`, `tests/test_config.py`, and `tests/test_telemetry.py` (stdlib only), and verified `ruff check .` + `pytest` pass locally.
-- **Exact next step:** Push `task/T01-config-telemetry` upon `PUSH` command for reviewer inspection, or merge & push `main` upon `APPROVED T01`.
-- **Waiting on:** `PUSH` (from human)
+- **Done:** Merged & pushed T00 to `origin/main`; completed T01 (`config.toml`, `src/ultron/config.py`, `src/ultron/telemetry.py`, `tests/test_config.py`, `tests/test_telemetry.py`), updated `AGENTS.md` (fewer-round-trips, Rule 8, auto-push task branches) and `README.md` (`Status: T01`), verified `ruff check .` + `pytest` pass locally, and pushed `task/T01-config-telemetry`.
+- **Exact next step:** Merge `task/T01-config-telemetry` into `main` and push `main` upon `APPROVED T01`, or apply fixes on `CHANGES T01: <notes>`.
+- **Waiting on:** Review (`APPROVED T01` or `CHANGES T01: ...`)
 - **Open questions:** None
-- **Updated:** 2026-12-13 18:57 +05:30
+- **Updated:** 2026-12-13 18:59 +05:30

@@ -17,15 +17,15 @@ Follow this rulebook every session.
 Anything else, or anything unclear: ASK. Don't guess.
 
 ## LOOP
-- `GO Txx` -> work on branch `task/Txx-<name>`, committing LOCALLY -> TASK REPORT -> STOP.
+- `GO Txx` -> work on branch `task/Txx-<name>`, commit locally, run `ruff` + `pytest`, push the task branch automatically if checks pass (and no secret files exist) -> TASK REPORT ending with `"PUSHED — waiting for review"` -> STOP.
 - `PUSH` -> push that branch only -> STOP.
-- `CHANGES` -> fix on the same branch -> report -> STOP (wait for PUSH).
+- `CHANGES` -> fix on the same branch -> run `ruff` + `pytest`, push the task branch automatically if checks pass -> report -> STOP.
 - `APPROVED Txx` -> merge the task branch into `main` AND push `main`, then wait. One command instead of two.
 - One message may contain several commands, separated by commas or new lines (e.g. `APPROVED T00, GO T01`). Run them in order. Stop at the first one that fails or needs a decision.
 - Only stop to ask if: a rule would be broken, it needs `YES DELETE` or `YES RUN`, or the spec is genuinely ambiguous. If a step follows directly from the human's commands, just do it and mention it in the report.
 
 ## HARD RULES (Turbo mode is on)
-1. Never push, merge, or touch GitHub without the exact command.
+1. When a task is complete and `ruff` + `pytest` pass, push the task branch automatically, then post the TASK REPORT ending with `"PUSHED — waiting for review"`. Never push `main` or merge without `APPROVED Txx`. Never push if tests fail, or if any file looks like a secret (`.env`, keys, tokens).
 2. Before deleting or emptying ANY file, folder, branch, commit or GitHub
    item: list exactly what goes and the command, then end with
    "Reply YES DELETE to proceed." Wait.
@@ -78,4 +78,4 @@ Anything else, or anything unclear: ASK. Don't guess.
 Read `AGENTS.md` and `docs/HANDOFF.md` -> run `git status`, `git branch -a`, `git log --oneline -15` -> if the docs and git disagree, trust git and report it -> reply in at most 5 lines with where we are and what you're waiting on.
 
 ## TASK REPORT
-`Task | Branch | Last commit SHA | Changed files | What it does (3-6 bullets) | Evidence (real ruff/pytest output) | System changes | Needs hardware check | Open questions | "READY — waiting for PUSH"`
+`Task | Branch | Last commit SHA | Changed files | What it does (3-6 bullets) | Evidence (real ruff/pytest output) | System changes | Needs hardware check | Open questions | "PUSHED — waiting for review"`
