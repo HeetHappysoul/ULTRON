@@ -4,3 +4,16 @@ log_level = "INFO"
 [telemetry]
 log_dir = "logs"
 latency_file = "latency.jsonl"
+
+[executor]
+dry_run = true
+focus_timeout_s = 5.0
+poll_interval_ms = 50
+browser_titles = ["Google Chrome", "Microsoft Edge", "Brave", "Firefox"]
+
+[apps]
+chrome = { target = "chrome", window_title = "Google Chrome" }
+notepad = { target = "notepad.exe", window_title = "Notepad" }
+calculator = { target = "calc.exe", window_title = "Calculator" }
+explorer = { target = "explorer.exe", window_title = "File Explorer" }
+vscode = { target = "code", window_title = "Visual Studio Code" }

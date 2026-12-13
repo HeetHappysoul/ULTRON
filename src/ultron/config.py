@@ -1,12 +1,19 @@
+import math
 import tomllib
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
-_EXPECTED_SECTIONS = frozenset({"app", "telemetry"})
+_EXPECTED_SECTIONS = frozenset({"app", "telemetry", "executor", "apps"})
 _EXPECTED_APP_KEYS = frozenset({"log_level"})
 _EXPECTED_TELEMETRY_KEYS = frozenset({"log_dir", "latency_file"})
+_EXPECTED_EXECUTOR_KEYS = frozenset(
+    {"dry_run", "focus_timeout_s", "poll_interval_ms", "browser_titles"}
+)
+_EXPECTED_APP_ENTRY_KEYS = frozenset({"target", "window_title"})
 
 
 class ConfigError(Exception):
@@ -29,33 +36,68 @@ class TelemetryConfig:
 
 
 @dataclass(frozen=True)
+class ExecutorConfig:
+    """Executor runtime configuration."""
+
+    dry_run: bool
+    focus_timeout_s: float
+    poll_interval_ms: int
+    browser_titles: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class AppEntry:
+    """Allowed application target and expected window title."""
+
+    target: str
+    window_title: str
+
+
+@dataclass(frozen=True)
 class Config:
     """Top-level Ultron configuration."""
 
     app: AppConfig
     telemetry: TelemetryConfig
+    executor: ExecutorConfig
+    apps: Mapping[str, AppEntry] = field(default_factory=lambda: MappingProxyType({}))
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.apps, MappingProxyType):
+            object.__setattr__(self, "apps", MappingProxyType(dict(self.apps)))
+
+
+def _validate_keys(
+    table: dict[str, Any],
+    section_label: str,
+    expected_keys: frozenset[str],
+) -> dict[str, Any]:
+    unknown_keys = sorted(set(table) - expected_keys)
+    if unknown_keys:
+        raise ConfigError(
+            f"Unknown key(s) in {section_label}: {', '.join(unknown_keys)}"
+        )
+
+    missing_keys = sorted(expected_keys - set(table))
+    if missing_keys:
+        raise ConfigError(
+            f"Missing required key(s) in {section_label}: {', '.join(missing_keys)}"
+        )
+    return table
 
 
 def _validate_table(
     raw: dict[str, Any],
     section: str,
-    expected_keys: frozenset[str],
+    expected_keys: frozenset[str] | None,
 ) -> dict[str, Any]:
     if section not in raw:
         raise ConfigError(f"Missing required config section: [{section}]")
     table = raw[section]
     if not isinstance(table, dict):
         raise ConfigError(f"Config section [{section}] must be a table")
-
-    unknown_keys = sorted(set(table) - expected_keys)
-    if unknown_keys:
-        raise ConfigError(f"Unknown key(s) in [{section}]: {', '.join(unknown_keys)}")
-
-    missing_keys = sorted(expected_keys - set(table))
-    if missing_keys:
-        raise ConfigError(
-            f"Missing required key(s) in [{section}]: {', '.join(missing_keys)}"
-        )
+    if expected_keys is not None:
+        return _validate_keys(table, f"[{section}]", expected_keys)
     return table
 
 
@@ -63,11 +105,79 @@ def _require_non_empty_str(table: dict[str, Any], section: str, key: str) -> str
     value = table[key]
     if not isinstance(value, str):
         raise ConfigError(
-            f"Invalid type for [{section}].{key}: expected str, got {type(value).__name__}"
+            f"Invalid type for {section}.{key}: expected str, got {type(value).__name__}"
         )
     if not value.strip():
-        raise ConfigError(f"[{section}].{key} must not be empty")
+        raise ConfigError(f"{section}.{key} must not be empty")
     return value
+
+
+def _require_bool(table: dict[str, Any], section: str, key: str) -> bool:
+    value = table[key]
+    if not isinstance(value, bool):
+        raise ConfigError(
+            f"Invalid type for {section}.{key}: expected bool, got {type(value).__name__}"
+        )
+    return value
+
+
+def _require_positive_float(table: dict[str, Any], section: str, key: str) -> float:
+    value = table[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ConfigError(
+            f"Invalid type for {section}.{key}: expected float, got {type(value).__name__}"
+        )
+    result = float(value)
+    if not math.isfinite(result) or result <= 0:
+        raise ConfigError(f"{section}.{key} must be > 0")
+    return result
+
+
+def _require_positive_int(table: dict[str, Any], section: str, key: str) -> int:
+    value = table[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(
+            f"Invalid type for {section}.{key}: expected int, got {type(value).__name__}"
+        )
+    if value <= 0:
+        raise ConfigError(f"{section}.{key} must be > 0")
+    return value
+
+
+def _require_str_tuple(
+    table: dict[str, Any], section: str, key: str
+) -> tuple[str, ...]:
+    value = table[key]
+    if not isinstance(value, list):
+        raise ConfigError(
+            f"Invalid type for {section}.{key}: expected list, got {type(value).__name__}"
+        )
+    items: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            raise ConfigError(
+                f"Invalid type for {section}.{key}[{index}]: expected str, got {type(item).__name__}"
+            )
+        if not item.strip():
+            raise ConfigError(f"{section}.{key}[{index}] must not be empty")
+        items.append(item)
+    return tuple(items)
+
+
+def _parse_apps(apps_table: dict[str, Any]) -> Mapping[str, AppEntry]:
+    parsed: dict[str, AppEntry] = {}
+    for app_name, raw_entry in apps_table.items():
+        if not isinstance(app_name, str) or not app_name.strip():
+            raise ConfigError("App name in [apps] must be a non-empty string")
+        if not isinstance(raw_entry, dict):
+            raise ConfigError(f"Entry [apps.{app_name}] must be a table")
+        _validate_keys(raw_entry, f"[apps.{app_name}]", _EXPECTED_APP_ENTRY_KEYS)
+        target = _require_non_empty_str(raw_entry, f"[apps.{app_name}]", "target")
+        window_title = _require_non_empty_str(
+            raw_entry, f"[apps.{app_name}]", "window_title"
+        )
+        parsed[app_name] = AppEntry(target=target, window_title=window_title)
+    return MappingProxyType(parsed)
 
 
 def load_config(path: Path) -> Config:
@@ -92,20 +202,39 @@ def load_config(path: Path) -> Config:
 
     app_table = _validate_table(raw, "app", _EXPECTED_APP_KEYS)
     telemetry_table = _validate_table(raw, "telemetry", _EXPECTED_TELEMETRY_KEYS)
+    executor_table = _validate_table(raw, "executor", _EXPECTED_EXECUTOR_KEYS)
+    apps_table = _validate_table(raw, "apps", None)
 
-    log_level = _require_non_empty_str(app_table, "app", "log_level")
+    log_level = _require_non_empty_str(app_table, "[app]", "log_level")
     if log_level not in _VALID_LOG_LEVELS:
         allowed = ", ".join(sorted(_VALID_LOG_LEVELS))
         raise ConfigError(
             f"Invalid [app].log_level {log_level!r}; expected one of: {allowed}"
         )
 
-    log_dir = _require_non_empty_str(telemetry_table, "telemetry", "log_dir")
+    log_dir = _require_non_empty_str(telemetry_table, "[telemetry]", "log_dir")
     latency_file = _require_non_empty_str(
-        telemetry_table, "telemetry", "latency_file"
+        telemetry_table, "[telemetry]", "latency_file"
     )
+
+    executor_cfg = ExecutorConfig(
+        dry_run=_require_bool(executor_table, "[executor]", "dry_run"),
+        focus_timeout_s=_require_positive_float(
+            executor_table, "[executor]", "focus_timeout_s"
+        ),
+        poll_interval_ms=_require_positive_int(
+            executor_table, "[executor]", "poll_interval_ms"
+        ),
+        browser_titles=_require_str_tuple(
+            executor_table, "[executor]", "browser_titles"
+        ),
+    )
+
+    apps_cfg = _parse_apps(apps_table)
 
     return Config(
         app=AppConfig(log_level=log_level),
         telemetry=TelemetryConfig(log_dir=log_dir, latency_file=latency_file),
+        executor=executor_cfg,
+        apps=apps_cfg,
     )

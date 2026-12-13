@@ -25,3 +25,11 @@
 - **Why:** Prevents negated commands (like `"don't close the tab"`) from matching rules while still allowing `"type don't forget milk"` (which starts with `"type"`) and preventing false positives on words like `"stopwatch"`.
 - **Choice:** Extract `"type <text>"` from the original input after stripping only leading fillers and `"type"`, then trimming whitespace and at most one trailing `"."`.
 - **Why:** Preserves original case, punctuation, and trailing words like `"please"` in typed text while stripping speech-to-text trailing periods.
+
+## 2026-12-13 | T04 | Config immutability, focus polling deadline, and dry-run CLI isolation
+- **Choice:** Store `[executor].browser_titles` as `tuple[str, ...]` and `[apps]` as `MappingProxyType[str, AppEntry]`, and reject `bool` values when validating `int`/`float` config fields.
+- **Why:** Keeps `Config` deeply immutable and avoids Python's `isinstance(True, int)` pitfall.
+- **Choice:** Poll `WaitForeground` up to `deadline = start + focus_timeout_s` with `remaining <= 1e-9` tolerance and a bounded `max_polls` cap, checking `cancel_event` before each poll as well as before each step.
+- **Why:** Prevents IEEE-754 float drift from causing an extra tiny sleep and keeps polling strictly bounded even with custom clocks.
+- **Choice:** Force `dry_run=True` with a failing `_DryRunOnlyBackend` inside `ultron.executor` CLI.
+- **Why:** Guarantees the dry-run CLI can never call OS backend methods regardless of `config.toml` edits.

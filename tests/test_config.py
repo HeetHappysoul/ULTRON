@@ -3,7 +3,30 @@ from pathlib import Path
 
 import pytest
 
-from ultron.config import AppConfig, Config, ConfigError, TelemetryConfig, load_config
+from ultron.config import (
+    AppConfig,
+    AppEntry,
+    Config,
+    ConfigError,
+    ExecutorConfig,
+    TelemetryConfig,
+    load_config,
+)
+
+_VALID_EXECUTOR = (
+    "[executor]\n"
+    "dry_run = true\n"
+    "focus_timeout_s = 5.0\n"
+    "poll_interval_ms = 50\n"
+    'browser_titles = ["Google Chrome", "Firefox"]\n\n'
+)
+
+_VALID_APPS = (
+    "[apps]\n"
+    'chrome = { target = "chrome", window_title = "Google Chrome" }\n'
+)
+
+_VALID_TAIL = _VALID_EXECUTOR + _VALID_APPS
 
 
 def _write_toml(tmp_path: Path, content: str) -> Path:
@@ -15,12 +38,21 @@ def _write_toml(tmp_path: Path, content: str) -> Path:
 def test_load_valid_config_and_frozen(tmp_path: Path) -> None:
     cfg_path = _write_toml(
         tmp_path,
-        '[app]\nlog_level = "DEBUG"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n',
+        '[app]\nlog_level = "DEBUG"\n\n'
+        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_TAIL,
     )
     cfg = load_config(cfg_path)
     assert cfg == Config(
         app=AppConfig(log_level="DEBUG"),
         telemetry=TelemetryConfig(log_dir="logs", latency_file="latency.jsonl"),
+        executor=ExecutorConfig(
+            dry_run=True,
+            focus_timeout_s=5.0,
+            poll_interval_ms=50,
+            browser_titles=("Google Chrome", "Firefox"),
+        ),
+        apps={"chrome": AppEntry(target="chrome", window_title="Google Chrome")},
     )
     with pytest.raises(FrozenInstanceError):
         cfg.app = AppConfig(log_level="INFO")  # type: ignore[misc]
@@ -28,6 +60,10 @@ def test_load_valid_config_and_frozen(tmp_path: Path) -> None:
         cfg.app.log_level = "INFO"  # type: ignore[misc]
     with pytest.raises(FrozenInstanceError):
         cfg.telemetry.log_dir = "other"  # type: ignore[misc]
+    with pytest.raises(FrozenInstanceError):
+        cfg.executor.dry_run = False  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        cfg.apps["notepad"] = AppEntry(target="notepad.exe", window_title="Notepad")  # type: ignore[index]
 
 
 def test_load_repo_root_config() -> None:
@@ -36,6 +72,16 @@ def test_load_repo_root_config() -> None:
     assert cfg.app.log_level == "INFO"
     assert cfg.telemetry.log_dir == "logs"
     assert cfg.telemetry.latency_file == "latency.jsonl"
+    assert cfg.executor.dry_run is True
+    assert cfg.executor.focus_timeout_s == 5.0
+    assert cfg.executor.poll_interval_ms == 50
+    assert cfg.executor.browser_titles == (
+        "Google Chrome",
+        "Microsoft Edge",
+        "Brave",
+        "Firefox",
+    )
+    assert set(cfg.apps) == {"chrome", "notepad", "calculator", "explorer", "vscode"}
 
 
 def test_missing_file_raises_config_error(tmp_path: Path) -> None:
@@ -57,7 +103,10 @@ def test_invalid_toml_raises_config_error(tmp_path: Path) -> None:
 def test_unknown_section_raises_config_error(tmp_path: Path) -> None:
     cfg_path = _write_toml(
         tmp_path,
-        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n[extra]\nfoo = "bar"\n',
+        '[app]\nlog_level = "INFO"\n\n'
+        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_TAIL
+        + '\n[extra]\nfoo = "bar"\n',
     )
     with pytest.raises(ConfigError, match="Unknown config section"):
         load_config(cfg_path)
@@ -66,8 +115,21 @@ def test_unknown_section_raises_config_error(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "toml_body",
     [
-        '[app]\nlog_level = "INFO"\nlog_lvl = "DEBUG"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n',
-        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\nextra = 1\n',
+        '[app]\nlog_level = "INFO"\nlog_lvl = "DEBUG"\n\n'
+        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_TAIL,
+        '[app]\nlog_level = "INFO"\n\n'
+        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\nextra = 1\n\n'
+        + _VALID_TAIL,
+        '[app]\nlog_level = "INFO"\n\n'
+        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
+        'browser_titles = ["Google Chrome"]\nextra = 1\n\n'
+        + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n'
+        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + '[apps]\nchrome = { target = "chrome", window_title = "Google Chrome", extra = "x" }\n',
     ],
 )
 def test_unknown_key_raises_config_error(tmp_path: Path, toml_body: str) -> None:
@@ -79,8 +141,18 @@ def test_unknown_key_raises_config_error(tmp_path: Path, toml_body: str) -> None
 @pytest.mark.parametrize(
     "toml_body",
     [
-        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n',
-        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\n',
+        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n' + _VALID_TAIL,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\n\n' + _VALID_TAIL,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n\n'
+        + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + '[apps]\nchrome = { target = "chrome" }\n',
     ],
 )
 def test_missing_section_or_key_raises_config_error(
@@ -94,12 +166,42 @@ def test_missing_section_or_key_raises_config_error(
 @pytest.mark.parametrize(
     "toml_body",
     [
-        '[app]\nlog_level = 123\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n',
-        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = 99\nlatency_file = "latency.jsonl"\n',
-        'app = "invalid"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n',
+        '[app]\nlog_level = 123\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_TAIL,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = 99\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_TAIL,
+        'app = "invalid"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_TAIL,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = "yes"\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
+        'browser_titles = ["Google Chrome"]\n\n' + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = true\nfocus_timeout_s = 0\npoll_interval_ms = 50\n'
+        'browser_titles = ["Google Chrome"]\n\n' + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = true\nfocus_timeout_s = true\npoll_interval_ms = 50\n'
+        'browser_titles = ["Google Chrome"]\n\n' + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 0\n'
+        'browser_titles = ["Google Chrome"]\n\n' + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = true\n'
+        'browser_titles = ["Google Chrome"]\n\n' + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
+        'browser_titles = "Google Chrome"\n\n' + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
+        'browser_titles = [""]\n\n' + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + '[apps]\nchrome = "chrome"\n',
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + '[apps]\nchrome = { target = "", window_title = "Google Chrome" }\n',
     ],
 )
-def test_wrong_type_raises_config_error(tmp_path: Path, toml_body: str) -> None:
+def test_wrong_type_or_bounds_raises_config_error(tmp_path: Path, toml_body: str) -> None:
     cfg_path = _write_toml(tmp_path, toml_body)
     with pytest.raises(ConfigError):
         load_config(cfg_path)
@@ -109,7 +211,9 @@ def test_wrong_type_raises_config_error(tmp_path: Path, toml_body: str) -> None:
 def test_invalid_log_level_raises_config_error(tmp_path: Path, bad_level: str) -> None:
     cfg_path = _write_toml(
         tmp_path,
-        f'[app]\nlog_level = "{bad_level}"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n',
+        f'[app]\nlog_level = "{bad_level}"\n\n'
+        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_TAIL,
     )
     with pytest.raises(ConfigError):
         load_config(cfg_path)

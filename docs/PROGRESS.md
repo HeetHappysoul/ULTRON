@@ -28,3 +28,9 @@
 - Installed `ultron==0.0.1` in editable mode inside `.venv` (`.venv\Scripts\python -m pip install -e .`, logged in `docs/SYSTEM_CHANGES.md`).
 - Implemented `normalize()`, `DEFAULT_RULES`, `RouteResult`, `RuleRouter`, and CLI `python -m ultron.router` in `src/ultron/router.py`.
 - Added parametrized matching, non-matching, negation, validation, performance, and CLI tests in `tests/test_router.py`; updated `README.md` to `Status: T03`.
+
+## 2026-12-13 | T04 — Executor core (plan + dry run)
+- Created branch `task/T04-executor-core` from updated `main` (`f19d0c7`).
+- Extended `config.toml` and `src/ultron/config.py` with `[executor]` and `[apps]` allowlist validation (`ExecutorConfig`, `AppEntry`), and updated `tests/test_config.py`.
+- Implemented step dataclasses, `ExecError`, `plan()`, `OSBackend` protocol, `ExecResult`, `Executor`, and dry-run CLI (`python -m ultron.executor`) in `src/ultron/executor.py`.
+- Added `FakeBackend` in `tests/fakes.py` and full executor/planning/polling/guard tests in `tests/test_executor.py`; updated `README.md` to `Status: T04`.
