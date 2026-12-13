@@ -19,3 +19,9 @@
 - **Why:** Prevents trailing newlines (`"hello\n"`) from being silently stripped away before validation.
 - **Choice:** Sanitize and truncate `safe_parse` error reasons to `<= 200` characters (`"invalid: ..."`) without control characters.
 - **Why:** Guarantees fallback `Action(ActionType.NONE)` objects are always valid and round-trip cleanly through `parse_action(action.to_dict())`.
+
+## 2026-12-13 | T03 | Rule router negation, type extraction, and CLI JSON shape
+- **Choice:** Check negation prefixes (`dont`, `do not`, `never mind`, `never`, `cancel`, `stop`) at whole-word/phrase boundaries after edge filler removal, before checking `DEFAULT_RULES` or templates.
+- **Why:** Prevents negated commands (like `"don't close the tab"`) from matching rules while still allowing `"type don't forget milk"` (which starts with `"type"`) and preventing false positives on words like `"stopwatch"`.
+- **Choice:** Extract `"type <text>"` from the original input after stripping only leading fillers and `"type"`, then trimming whitespace and at most one trailing `"."`.
+- **Why:** Preserves original case, punctuation, and trailing words like `"please"` in typed text while stripping speech-to-text trailing periods.

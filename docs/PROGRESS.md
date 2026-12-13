@@ -21,3 +21,10 @@
 - Implemented `ActionType`, `Action`, `ActionError`, `parse_action`, and `safe_parse` in `src/ultron/actions.py` using stdlib only.
 - Added comprehensive validation and fallback tests in `tests/test_actions.py`, and updated `README.md` to `Status: T02`.
 - Fixed `CHANGES T02`: rejected `str` payloads > 4096 chars before `json.loads` and converted `RecursionError` to `ActionError` in `src/ultron/actions.py`, with matching tests in `tests/test_actions.py`.
+
+## 2026-12-13 | T03 — Rule router (typed text -> action)
+- Executed `APPROVED T02`: merged `task/T02-actions` into `main` (`8554f50`) and pushed `origin/main`.
+- Created branch `task/T03-rule-router` from `main`.
+- Installed `ultron==0.0.1` in editable mode inside `.venv` (`.venv\Scripts\python -m pip install -e .`, logged in `docs/SYSTEM_CHANGES.md`).
+- Implemented `normalize()`, `DEFAULT_RULES`, `RouteResult`, `RuleRouter`, and CLI `python -m ultron.router` in `src/ultron/router.py`.
+- Added parametrized matching, non-matching, negation, validation, performance, and CLI tests in `tests/test_router.py`; updated `README.md` to `Status: T03`.

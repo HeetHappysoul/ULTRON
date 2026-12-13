@@ -33,3 +33,11 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** low
 - **Result:** Installed `ruff-0.17.7` in `.venv`.
 - **Undo:** `.venv\Scripts\python -m pip uninstall -y ruff` (via `pip uninstall ruff`)
+
+## 2026-12-13 19:07 | T03 | Install ultron in editable mode into .venv
+- **Why:** T03 requires running `python -m ultron.router` directly from `.venv` without adding external dependencies.
+- **Command:** `.venv\Scripts\python -m pip install -e .`
+- **Touches:** `.venv\` packages only (`ultron==0.0.1` editable link).
+- **Risk:** low
+- **Result:** Installed `ultron==0.0.1` in editable mode pointing to `C:\Users\Heet Patel\Desktop\Ultron` inside `.venv`.
+- **Undo:** `.venv\Scripts\python -m pip uninstall -y ultron` (via `pip uninstall ultron`)
