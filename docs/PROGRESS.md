@@ -34,3 +34,11 @@
 - Extended `config.toml` and `src/ultron/config.py` with `[executor]` and `[apps]` allowlist validation (`ExecutorConfig`, `AppEntry`), and updated `tests/test_config.py`.
 - Implemented step dataclasses, `ExecError`, `plan()`, `OSBackend` protocol, `ExecResult`, `Executor`, and dry-run CLI (`python -m ultron.executor`) in `src/ultron/executor.py`.
 - Added `FakeBackend` in `tests/fakes.py` and full executor/planning/polling/guard tests in `tests/test_executor.py`; updated `README.md` to `Status: T04`.
+
+## 2026-12-13 | T05 — Windows backend + live CLI
+- Created branch `task/T05-windows-backend` from updated `main` (`c2d1b8b`).
+- Added Windows-only dependencies `pywin32==312` and `pynput==1.8.2` (`; sys_platform == "win32"`) to `pyproject.toml`, installed into `.venv`, and logged in `docs/SYSTEM_CHANGES.md`.
+- Updated `config.toml`, `src/ultron/config.py`, and `tests/test_config.py` to replace `browser_titles` with `browser_processes`.
+- Implemented `WindowsBackend` in `src/ultron/win_backend.py` with lazy Windows imports (`__init__`-only), `os.startfile`, `pynput.keyboard.Controller`, `webbrowser.open`, `foreground_title()`, and `foreground_process()`.
+- Updated `src/ultron/executor.py` with `foreground_process()` on `OSBackend`, process-based `RequireBrowser`, 16-char chunked typing with cancel checks, and `--live` CLI (with 5s countdown, non-Windows refusal).
+- Updated `tests/fakes.py` and `tests/test_executor.py`, added `tests/test_win_backend.py`, and updated `README.md` (`Status: T05`).

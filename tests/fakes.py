@@ -3,11 +3,12 @@ from typing import Any
 
 
 class FakeBackend:
-    """In-memory OSBackend test double recording calls and yielding scripted titles."""
+    """In-memory OSBackend test double recording calls and yielding scripted state."""
 
     def __init__(
         self,
         titles: Sequence[str] = (),
+        processes: Sequence[str] = (),
         *,
         errors: dict[str, Exception] | None = None,
         on_call: Callable[[str, tuple[Any, ...]], None] | None = None,
@@ -15,6 +16,8 @@ class FakeBackend:
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
         self._titles = list(titles)
         self._title_index = 0
+        self._processes = list(processes)
+        self._process_index = 0
         self._errors = dict(errors or {})
         self._on_call = on_call
 
@@ -44,3 +47,11 @@ class FakeBackend:
         idx = min(self._title_index, len(self._titles) - 1)
         self._title_index += 1
         return self._titles[idx]
+
+    def foreground_process(self) -> str:
+        self._record("foreground_process")
+        if not self._processes:
+            return ""
+        idx = min(self._process_index, len(self._processes) - 1)
+        self._process_index += 1
+        return self._processes[idx]

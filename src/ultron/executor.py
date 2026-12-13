@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+import sys
 import threading
 import time
 import urllib.parse
@@ -12,6 +13,9 @@ from typing import Protocol
 from ultron.actions import Action, ActionType
 from ultron.config import Config, load_config
 from ultron.router import RuleRouter
+from ultron.win_backend import WindowsBackend
+
+_TYPE_CHUNK_SIZE = 16
 
 
 class ExecError(Exception):
@@ -34,7 +38,7 @@ class WaitForeground:
 
 @dataclass(frozen=True)
 class RequireBrowser:
-    """Verify a known browser window is currently in focus."""
+    """Verify a known browser process is currently in focus."""
 
 
 @dataclass(frozen=True)
@@ -114,6 +118,8 @@ class OSBackend(Protocol):
 
     def foreground_title(self) -> str: ...
 
+    def foreground_process(self) -> str: ...
+
 
 @dataclass(frozen=True)
 class ExecResult:
@@ -163,6 +169,15 @@ class Executor:
 
         return "focus timeout"
 
+    def _type_chunked(self, text: str) -> tuple[str, str] | None:
+        if not text:
+            return None
+        for offset in range(0, len(text), _TYPE_CHUNK_SIZE):
+            if offset > 0 and self._cancel_event.is_set():
+                return ("cancelled", "cancelled")
+            self._backend.type_text(text[offset : offset + _TYPE_CHUNK_SIZE])
+        return None
+
     def _run_step(self, step: Step) -> tuple[str, str] | None:
         if isinstance(step, Launch):
             self._backend.launch(step.target)
@@ -171,17 +186,14 @@ class Executor:
             self._backend.hotkey(*step.keys)
             return None
         if isinstance(step, TypeText):
-            self._backend.type_text(step.text)
-            return None
+            return self._type_chunked(step.text)
         if isinstance(step, OpenUrl):
             self._backend.open_url(step.url)
             return None
         if isinstance(step, RequireBrowser):
-            title = self._backend.foreground_title()
-            if not any(
-                bt.lower() in title.lower()
-                for bt in self._config.executor.browser_titles
-            ):
+            proc = self._backend.foreground_process().strip().lower()
+            allowed = {p.lower() for p in self._config.executor.browser_processes}
+            if not proc or proc not in allowed:
                 return ("failed", "no browser in focus")
             return None
         if isinstance(step, RequireAnyWindow):
@@ -278,56 +290,140 @@ class _DryRunOnlyBackend:
     def foreground_title(self) -> str:
         raise AssertionError("dry-run CLI must never call foreground_title")
 
+    def foreground_process(self) -> str:
+        raise AssertionError("dry-run CLI must never call foreground_process")
+
+
+def _serialize_plan(steps: Sequence[Step]) -> list[dict[str, object]]:
+    return [{"step": type(step).__name__, **asdict(step)} for step in steps]
+
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Dry-run CLI entrypoint: route text and print the planned steps as JSON."""
+    """CLI entrypoint: dry-run by default, or live Windows execution with --live."""
     parser = argparse.ArgumentParser(
-        description="Route a command and print its dry-run execution plan as JSON."
+        description="Route a command and plan or execute it."
     )
-    parser.add_argument("text", help="Input command text to route and plan.")
+    parser.add_argument("text", help="Input command text to route and execute.")
     parser.add_argument(
         "--config",
         type=Path,
         default=Path("config.toml"),
         help="Path to config.toml (default: config.toml).",
     )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Execute live actions on Windows after a 5-second countdown.",
+    )
     args = parser.parse_args(argv)
 
+    if args.live and sys.platform != "win32":
+        print("Error: --live execution is only supported on Windows.", file=sys.stderr)
+        return 1
+
     loaded = load_config(args.config)
-    dry_config = replace(
-        loaded,
-        executor=replace(loaded.executor, dry_run=True),
-    )
     route_result = RuleRouter().route(args.text)
 
-    if route_result.action is None:
-        output = {
-            "input": args.text,
-            "matched_rule": None,
-            "action": None,
-            "status": "unmatched",
-            "plan": [],
-            "detail": "no rule matched",
-        }
-    else:
-        exec_result = Executor(
-            backend=_DryRunOnlyBackend(),
-            config=dry_config,
-            cancel_event=threading.Event(),
-        ).execute(route_result.action)
-        output = {
-            "input": args.text,
-            "matched_rule": route_result.matched_rule,
-            "action": route_result.action.to_dict(),
-            "status": exec_result.status,
-            "plan": [
-                {"step": type(step).__name__, **asdict(step)}
-                for step in exec_result.plan
-            ],
-            "detail": exec_result.detail,
-        }
+    if not args.live:
+        dry_config = replace(
+            loaded,
+            executor=replace(loaded.executor, dry_run=True),
+        )
+        if route_result.action is None:
+            output: dict[str, object] = {
+                "input": args.text,
+                "matched_rule": None,
+                "action": None,
+                "status": "unmatched",
+                "plan": [],
+                "detail": "no rule matched",
+            }
+        else:
+            exec_result = Executor(
+                backend=_DryRunOnlyBackend(),
+                config=dry_config,
+                cancel_event=threading.Event(),
+            ).execute(route_result.action)
+            output = {
+                "input": args.text,
+                "matched_rule": route_result.matched_rule,
+                "action": route_result.action.to_dict(),
+                "status": exec_result.status,
+                "plan": _serialize_plan(exec_result.plan),
+                "detail": exec_result.detail,
+            }
+        print(json.dumps(output, indent=2))
+        return 0
 
-    print(json.dumps(output, indent=2))
+    live_config = replace(
+        loaded,
+        executor=replace(loaded.executor, dry_run=False),
+    )
+    if route_result.action is None:
+        print(
+            json.dumps(
+                {
+                    "status": "unmatched",
+                    "plan": [],
+                    "steps_run": 0,
+                    "detail": "no rule matched",
+                },
+                indent=2,
+            )
+        )
+        return 0
+
+    try:
+        planned = plan(route_result.action, live_config)
+    except ExecError as exc:
+        print(
+            json.dumps(
+                {
+                    "status": "failed",
+                    "plan": [],
+                    "steps_run": 0,
+                    "detail": str(exc),
+                },
+                indent=2,
+            )
+        )
+        return 1
+
+    print(
+        json.dumps(
+            {
+                "action": route_result.action.to_dict(),
+                "plan": _serialize_plan(planned),
+            },
+            indent=2,
+        ),
+        flush=True,
+    )
+    print("Click the target window now. Ctrl+C to abort.", flush=True)
+    try:
+        for remaining in range(5, 0, -1):
+            print(f"{remaining}...", flush=True)
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("\nAborted.", flush=True)
+        return 130
+
+    exec_result = Executor(
+        backend=WindowsBackend(),
+        config=live_config,
+        cancel_event=threading.Event(),
+    ).execute(route_result.action)
+    print(
+        json.dumps(
+            {
+                "status": exec_result.status,
+                "plan": _serialize_plan(exec_result.plan),
+                "steps_run": exec_result.steps_run,
+                "detail": exec_result.detail,
+            },
+            indent=2,
+        )
+    )
     return 0
 
 

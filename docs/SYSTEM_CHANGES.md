@@ -41,3 +41,19 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** low
 - **Result:** Installed `ultron==0.0.1` in editable mode pointing to `C:\Users\Heet Patel\Desktop\Ultron` inside `.venv`.
 - **Undo:** `.venv\Scripts\python -m pip uninstall -y ultron` (via `pip uninstall ultron`)
+
+## 2026-12-13 19:21 | T05 | Install pywin32==312 in .venv
+- **Why:** Approved Windows-only dependency for `WindowsBackend` (`win32gui`, `win32process`, `win32api`, `win32con`).
+- **Command:** `.venv\Scripts\python -m pip install pywin32==312`
+- **Touches:** `.venv\` packages only.
+- **Risk:** low
+- **Result:** Installed `pywin32-312` in `.venv`.
+- **Undo:** `.venv\Scripts\python -m pip uninstall -y pywin32` (via `pip uninstall pywin32`)
+
+## 2026-12-13 19:21 | T05 | Install pynput==1.8.2 in .venv
+- **Why:** Approved Windows-only dependency for `WindowsBackend` Unicode keyboard control (`pynput.keyboard.Controller`).
+- **Command:** `.venv\Scripts\python -m pip install pynput==1.8.2`
+- **Touches:** `.venv\` packages only.
+- **Risk:** low
+- **Result:** Installed `pynput-1.8.2` (with transitive dependency `six-1.17.0`) in `.venv`.
+- **Undo:** `.venv\Scripts\python -m pip uninstall -y pynput` (via `pip uninstall pynput`)

@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 from dataclasses import FrozenInstanceError
 from pathlib import Path
@@ -45,7 +46,7 @@ def _make_config(
             dry_run=dry_run,
             focus_timeout_s=focus_timeout_s,
             poll_interval_ms=poll_interval_ms,
-            browser_titles=("Google Chrome", "Microsoft Edge", "Brave", "Firefox"),
+            browser_processes=("chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"),
         ),
         apps={
             "chrome": AppEntry(target="chrome", window_title="Google Chrome"),
@@ -220,30 +221,36 @@ def test_focus_timeout_fails_after_expected_polls() -> None:
     assert sum(clock.sleeps) == pytest.approx(0.15)
 
 
-def test_close_tab_with_notepad_in_focus_fails_and_sends_no_hotkey() -> None:
+def test_require_browser_allows_chrome_exe() -> None:
     cfg = _make_config()
-    backend = FakeBackend(titles=["Untitled - Notepad"])
-    result = Executor(backend, cfg, threading.Event()).execute(
-        parse_action({"action": "close_tab"})
+    backend = FakeBackend(
+        titles=["New Tab - Google Chrome"],
+        processes=["chrome.exe"],
     )
-    assert result.status == "failed"
-    assert result.detail == "no browser in focus"
-    assert result.steps_run == 0
-    assert backend.calls == [("foreground_title", ())]
-
-
-def test_new_tab_with_browser_in_focus_sends_hotkey() -> None:
-    cfg = _make_config()
-    backend = FakeBackend(titles=["New Tab - Google Chrome"])
     result = Executor(backend, cfg, threading.Event()).execute(
         parse_action({"action": "new_tab"})
     )
     assert result.status == "done"
     assert result.steps_run == 2
     assert backend.calls == [
-        ("foreground_title", ()),
+        ("foreground_process", ()),
         ("hotkey", ("ctrl", "t")),
     ]
+
+
+def test_require_browser_blocks_notepad_even_with_brave_in_title() -> None:
+    cfg = _make_config()
+    backend = FakeBackend(
+        titles=["Brave new world.txt - Notepad"],
+        processes=["notepad.exe"],
+    )
+    result = Executor(backend, cfg, threading.Event()).execute(
+        parse_action({"action": "close_tab"})
+    )
+    assert result.status == "failed"
+    assert result.detail == "no browser in focus"
+    assert result.steps_run == 0
+    assert backend.calls == [("foreground_process", ())]
 
 
 def test_require_any_window_fails_on_empty_title() -> None:
@@ -256,6 +263,49 @@ def test_require_any_window_fails_on_empty_title() -> None:
     assert result.detail == "no window in focus"
     assert result.steps_run == 0
     assert backend.calls == [("foreground_title", ())]
+
+
+def test_chunked_typing_sends_16_char_chunks() -> None:
+    cfg = _make_config()
+    text = "0123456789abcdefGHIJKLMNOPQRSTUVwx"  # 34 chars -> 16 + 16 + 2
+    backend = FakeBackend(titles=["Untitled - Notepad"])
+    result = Executor(backend, cfg, threading.Event()).execute(
+        parse_action({"action": "type_text", "text": text})
+    )
+    assert result.status == "done"
+    assert result.steps_run == 2
+    assert backend.calls == [
+        ("foreground_title", ()),
+        ("type_text", ("0123456789abcdef",)),
+        ("type_text", ("GHIJKLMNOPQRSTUV",)),
+        ("type_text", ("wx",)),
+    ]
+
+
+def test_chunked_typing_cancel_after_chunk_2_stops_further_chunks() -> None:
+    cfg = _make_config()
+    cancel_event = threading.Event()
+    chunks_seen = 0
+
+    def on_call(method: str, _args: tuple[object, ...]) -> None:
+        nonlocal chunks_seen
+        if method == "type_text":
+            chunks_seen += 1
+            if chunks_seen == 2:
+                cancel_event.set()
+
+    text = "A" * 16 + "B" * 16 + "C" * 16 + "D" * 5
+    backend = FakeBackend(titles=["Untitled - Notepad"], on_call=on_call)
+    result = Executor(backend, cfg, cancel_event).execute(
+        parse_action({"action": "type_text", "text": text})
+    )
+    assert result.status == "cancelled"
+    assert result.steps_run == 1
+    assert backend.calls == [
+        ("foreground_title", ()),
+        ("type_text", ("A" * 16,)),
+        ("type_text", ("B" * 16,)),
+    ]
 
 
 def test_backend_exception_returns_failed_without_crash() -> None:
@@ -292,3 +342,15 @@ def test_cli_prints_dry_run_json(
         {"step": "RequireBrowser"},
         {"step": "Hotkey", "keys": ["ctrl", "w"]},
     ]
+
+
+def test_cli_live_refuses_on_non_windows(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    repo_config = Path(__file__).resolve().parents[1] / "config.toml"
+    exit_code = main(["--config", str(repo_config), "--live", "close the tab"])
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "only supported on Windows" in captured.err

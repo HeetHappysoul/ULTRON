@@ -9,7 +9,7 @@ latency_file = "latency.jsonl"
 dry_run = true
 focus_timeout_s = 5.0
 poll_interval_ms = 50
-browser_titles = ["Google Chrome", "Microsoft Edge", "Brave", "Firefox"]
+browser_processes = ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"]
 
 [apps]
 chrome = { target = "chrome", window_title = "Google Chrome" }

@@ -18,7 +18,7 @@ _VALID_EXECUTOR = (
     "dry_run = true\n"
     "focus_timeout_s = 5.0\n"
     "poll_interval_ms = 50\n"
-    'browser_titles = ["Google Chrome", "Firefox"]\n\n'
+    'browser_processes = ["chrome.exe", "firefox.exe"]\n\n'
 )
 
 _VALID_APPS = (
@@ -50,7 +50,7 @@ def test_load_valid_config_and_frozen(tmp_path: Path) -> None:
             dry_run=True,
             focus_timeout_s=5.0,
             poll_interval_ms=50,
-            browser_titles=("Google Chrome", "Firefox"),
+            browser_processes=("chrome.exe", "firefox.exe"),
         ),
         apps={"chrome": AppEntry(target="chrome", window_title="Google Chrome")},
     )
@@ -75,11 +75,11 @@ def test_load_repo_root_config() -> None:
     assert cfg.executor.dry_run is True
     assert cfg.executor.focus_timeout_s == 5.0
     assert cfg.executor.poll_interval_ms == 50
-    assert cfg.executor.browser_titles == (
-        "Google Chrome",
-        "Microsoft Edge",
-        "Brave",
-        "Firefox",
+    assert cfg.executor.browser_processes == (
+        "chrome.exe",
+        "msedge.exe",
+        "brave.exe",
+        "firefox.exe",
     )
     assert set(cfg.apps) == {"chrome", "notepad", "calculator", "explorer", "vscode"}
 
@@ -124,7 +124,7 @@ def test_unknown_section_raises_config_error(tmp_path: Path) -> None:
         '[app]\nlog_level = "INFO"\n\n'
         '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_titles = ["Google Chrome"]\nextra = 1\n\n'
+        'browser_processes = ["chrome.exe"]\nextra = 1\n\n'
         + _VALID_APPS,
         '[app]\nlog_level = "INFO"\n\n'
         '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
@@ -174,25 +174,25 @@ def test_missing_section_or_key_raises_config_error(
         + _VALID_TAIL,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = "yes"\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_titles = ["Google Chrome"]\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\n\n' + _VALID_APPS,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 0\npoll_interval_ms = 50\n'
-        'browser_titles = ["Google Chrome"]\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\n\n' + _VALID_APPS,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = true\npoll_interval_ms = 50\n'
-        'browser_titles = ["Google Chrome"]\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\n\n' + _VALID_APPS,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 0\n'
-        'browser_titles = ["Google Chrome"]\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\n\n' + _VALID_APPS,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = true\n'
-        'browser_titles = ["Google Chrome"]\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\n\n' + _VALID_APPS,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_titles = "Google Chrome"\n\n' + _VALID_APPS,
+        'browser_processes = "chrome.exe"\n\n' + _VALID_APPS,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_titles = [""]\n\n' + _VALID_APPS,
+        'browser_processes = [""]\n\n' + _VALID_APPS,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + '[apps]\nchrome = "chrome"\n',

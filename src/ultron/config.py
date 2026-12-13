@@ -11,7 +11,7 @@ _EXPECTED_SECTIONS = frozenset({"app", "telemetry", "executor", "apps"})
 _EXPECTED_APP_KEYS = frozenset({"log_level"})
 _EXPECTED_TELEMETRY_KEYS = frozenset({"log_dir", "latency_file"})
 _EXPECTED_EXECUTOR_KEYS = frozenset(
-    {"dry_run", "focus_timeout_s", "poll_interval_ms", "browser_titles"}
+    {"dry_run", "focus_timeout_s", "poll_interval_ms", "browser_processes"}
 )
 _EXPECTED_APP_ENTRY_KEYS = frozenset({"target", "window_title"})
 
@@ -42,7 +42,7 @@ class ExecutorConfig:
     dry_run: bool
     focus_timeout_s: float
     poll_interval_ms: int
-    browser_titles: tuple[str, ...]
+    browser_processes: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -225,8 +225,8 @@ def load_config(path: Path) -> Config:
         poll_interval_ms=_require_positive_int(
             executor_table, "[executor]", "poll_interval_ms"
         ),
-        browser_titles=_require_str_tuple(
-            executor_table, "[executor]", "browser_titles"
+        browser_processes=_require_str_tuple(
+            executor_table, "[executor]", "browser_processes"
         ),
     )
 

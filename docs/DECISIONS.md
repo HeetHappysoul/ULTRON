@@ -33,3 +33,11 @@
 - **Why:** Prevents IEEE-754 float drift from causing an extra tiny sleep and keeps polling strictly bounded even with custom clocks.
 - **Choice:** Force `dry_run=True` with a failing `_DryRunOnlyBackend` inside `ultron.executor` CLI.
 - **Why:** Guarantees the dry-run CLI can never call OS backend methods regardless of `config.toml` edits.
+
+## 2026-12-13 | T05 | Process-based browser check, chunked typing, and lazy Win32 imports
+- **Choice:** Replace `[executor].browser_titles` with `browser_processes` (`chrome.exe`, `msedge.exe`, `brave.exe`, `firefox.exe`) and check `foreground_process()` in `RequireBrowser`.
+- **Why:** Window titles can be spoofed by document names (e.g., `"Brave new world.txt - Notepad"`), whereas the foreground PID's executable name identifies the real application.
+- **Choice:** Lazy-import `win32api`, `win32con`, `win32gui`, `win32process`, and `pynput.keyboard` inside `WindowsBackend.__init__`, and use `PROCESS_QUERY_LIMITED_INFORMATION` + `GetModuleFileNameEx` returning `""` on any error.
+- **Why:** Keeps `ultron.win_backend` importable on Linux CI and prevents crashes when querying protected or inaccessible foreground windows.
+- **Choice:** Chunk `TypeText` into 16-character slices, checking `cancel_event` before each subsequent chunk.
+- **Why:** Allows mid-typing cancellation on long strings without waiting for the entire string to finish.
