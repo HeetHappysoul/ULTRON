@@ -1,3 +1,4 @@
+import queue
 import sys
 import threading
 import wave
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from ultron.audio import MicSource, PTTState, PushToTalk, main, save_wav
+from ultron.audio import MicSource, PTTState, PTTWorker, PushToTalk, main, save_wav
 from ultron.config import AudioConfig
 
 
@@ -16,12 +17,15 @@ class _FakeAudioSource:
         self._clip = clip
         self.start_calls = 0
         self.stop_calls = 0
+        self.events: list[str] = []
 
     def start(self) -> None:
         self.start_calls += 1
+        self.events.append("start")
 
     def stop(self) -> NDArray[np.int16]:
         self.stop_calls += 1
+        self.events.append("stop")
         return self._clip
 
 
@@ -106,8 +110,9 @@ def test_auto_stop_at_max_duration() -> None:
     assert ptt.release() is None
 
 
-def test_esc_cancel_discards_recording_in_progress() -> None:
-    source = _FakeAudioSource(np.array([1, 2, 3, 4], dtype=np.int16))
+def test_esc_cancel_discards_only_current_recording_and_press_recovers() -> None:
+    expected = np.array([1, 2, 3, 4], dtype=np.int16)
+    source = _FakeAudioSource(expected)
     clock = _FakeClock()
     cancel_event = threading.Event()
     ptt = PushToTalk(
@@ -125,7 +130,15 @@ def test_esc_cancel_discards_recording_in_progress() -> None:
     assert ptt.state is PTTState.IDLE
     assert source.stop_calls == 1
     assert ptt.release() is None
-    assert ptt.press() is False
+
+    # A subsequent press clears cancel_event and starts a fresh recording.
+    assert ptt.press() is True
+    assert not cancel_event.is_set()
+    assert ptt.state is PTTState.RECORDING
+    clock.advance(1.0)
+    clip = ptt.release()
+    assert clip is not None
+    assert np.array_equal(clip, expected)
 
 
 def test_external_cancel_event_discards_on_release() -> None:
@@ -144,6 +157,73 @@ def test_external_cancel_event_discards_on_release() -> None:
     cancel_event.set()
     assert ptt.release() is None
     assert ptt.state is PTTState.IDLE
+
+
+def test_ptt_worker_processes_events_in_order() -> None:
+    expected = np.array([11, 22, 33], dtype=np.int16)
+    source = _FakeAudioSource(expected)
+    clock = _FakeClock()
+
+    def advancing_clock() -> float:
+        clock.advance(0.5)
+        return clock.now
+
+    ptt = PushToTalk(source, _audio_config(), clock=advancing_clock)
+    events: queue.Queue[str | None] = queue.Queue()
+    clips: list[NDArray[np.int16]] = []
+    cancels: list[str] = []
+
+    with PTTWorker(
+        ptt,
+        events,
+        on_clip=clips.append,
+        on_cancel=lambda: cancels.append("cancelled"),
+    ):
+        # First recording cancelled mid-flight, then a second recording completes.
+        events.put("press")
+        events.put("cancel")
+        events.put("press")
+        events.put("release")
+        events.join()
+
+    assert source.events == ["start", "stop", "start", "stop"]
+    assert cancels == ["cancelled"]
+    assert len(clips) == 1
+    assert np.array_equal(clips[0], expected)
+    assert ptt.state is PTTState.IDLE
+
+
+def test_ptt_worker_ignores_idle_cancel_when_configured() -> None:
+    expected = np.array([5, 6, 7], dtype=np.int16)
+    source = _FakeAudioSource(expected)
+    clock = _FakeClock()
+
+    def advancing_clock() -> float:
+        clock.advance(0.5)
+        return clock.now
+
+    ptt = PushToTalk(source, _audio_config(), clock=advancing_clock)
+    events: queue.Queue[str | None] = queue.Queue()
+    clips: list[NDArray[np.int16]] = []
+    cancels: list[str] = []
+
+    with PTTWorker(
+        ptt,
+        events,
+        on_clip=clips.append,
+        on_cancel=lambda: cancels.append("cancelled"),
+        ignore_idle_cancel=True,
+    ):
+        ptt.cancel_event.set()
+        events.put("cancel")
+        events.put("press")
+        events.put("release")
+        events.join()
+
+    assert cancels == []
+    assert not ptt.cancel_event.is_set()
+    assert len(clips) == 1
+    assert np.array_equal(clips[0], expected)
 
 
 def test_save_wav_writes_valid_pcm_wave(tmp_path: Path) -> None:

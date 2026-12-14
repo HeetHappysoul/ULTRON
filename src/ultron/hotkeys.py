@@ -1,5 +1,5 @@
+import queue
 import threading
-from collections.abc import Callable
 from typing import Any, Self
 
 
@@ -16,32 +16,28 @@ def _key_name(key: Any) -> str | None:
 
 
 class HotkeyListener:
-    """Non-suppressing global hotkey listener with key-repeat filtering and Esc cancel."""
+    """Non-suppressing global hotkey listener enqueueing press/release/cancel events."""
 
     def __init__(
         self,
         ptt_key: str,
-        on_press: Callable[[], object],
-        on_release: Callable[[], object],
-        cancel_event: threading.Event,
-        on_cancel: Callable[[], object] | None = None,
+        event_queue: queue.Queue[str | None],
+        cancel_event: threading.Event | None = None,
     ) -> None:
         self._ptt_key = ptt_key.strip().lower()
-        self._on_press = on_press
-        self._on_release = on_release
+        self._event_queue = event_queue
         self._cancel_event = cancel_event
-        self._on_cancel = on_cancel
         self._lock = threading.Lock()
         self._ptt_down = False
         self._listener: Any = None
 
     def handle_press(self, key: Any) -> None:
-        """Handle a key-down event without suppressing keys."""
+        """Handle a key-down event instantly by enqueueing an event."""
         name = _key_name(key)
         if name == "esc":
-            self._cancel_event.set()
-            if self._on_cancel is not None:
-                self._on_cancel()
+            if self._cancel_event is not None:
+                self._cancel_event.set()
+            self._event_queue.put("cancel")
             return
 
         if name == self._ptt_key:
@@ -49,10 +45,10 @@ class HotkeyListener:
                 if self._ptt_down:
                     return
                 self._ptt_down = True
-            self._on_press()
+            self._event_queue.put("press")
 
     def handle_release(self, key: Any) -> None:
-        """Handle a key-up event without suppressing keys."""
+        """Handle a key-up event instantly by enqueueing an event."""
         name = _key_name(key)
         if name != self._ptt_key:
             return
@@ -60,7 +56,7 @@ class HotkeyListener:
             if not self._ptt_down:
                 return
             self._ptt_down = False
-        self._on_release()
+        self._event_queue.put("release")
 
     def start(self) -> None:
         """Start the pynput keyboard listener (lazy-imported)."""

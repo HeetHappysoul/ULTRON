@@ -1,4 +1,5 @@
 import argparse
+import queue
 import sys
 import threading
 import time
@@ -6,7 +7,7 @@ import wave
 from collections.abc import Callable, Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, Self
 
 import numpy as np
 from numpy.typing import NDArray
@@ -140,10 +141,11 @@ class PushToTalk:
             self._beep_fn(freq_hz, _BEEP_DURATION_MS)
 
     def press(self) -> bool:
-        """Start recording if IDLE and not cancelled."""
+        """Start recording if IDLE, clearing any prior cancel_event."""
         with self._lock:
-            if self._state is PTTState.RECORDING or self.cancel_event.is_set():
+            if self._state is PTTState.RECORDING:
                 return False
+            self.cancel_event.clear()
             self._source.start()
             self._started_at = self._clock()
             self._state = PTTState.RECORDING
@@ -202,6 +204,77 @@ class PushToTalk:
             self._emit_beep(_STOP_BEEP_HZ)
 
 
+class PTTWorker:
+    """Worker thread consuming press/release/cancel events from a queue in order."""
+
+    def __init__(
+        self,
+        ptt: PushToTalk,
+        event_queue: queue.Queue[str | None],
+        on_clip: Callable[[NDArray[np.int16]], None] | None = None,
+        on_cancel: Callable[[], None] | None = None,
+        ignore_idle_cancel: bool = False,
+    ) -> None:
+        self._ptt = ptt
+        self._queue = event_queue
+        self._on_clip = on_clip
+        self._on_cancel = on_cancel
+        self._ignore_idle_cancel = ignore_idle_cancel
+        self._thread: threading.Thread | None = None
+
+    def _handle_event(self, event: str) -> None:
+        if event == "press":
+            self._ptt.press()
+            return
+        if event == "release":
+            clip = self._ptt.release()
+            if clip is not None and self._on_clip is not None:
+                self._on_clip(clip)
+            return
+        if event == "cancel":
+            was_recording = self._ptt.state is PTTState.RECORDING
+            if self._ignore_idle_cancel and not was_recording:
+                self._ptt.cancel_event.clear()
+                return
+            self._ptt.cancel()
+            if was_recording and self._on_cancel is not None:
+                self._on_cancel()
+
+    def _run(self) -> None:
+        while True:
+            event = self._queue.get()
+            try:
+                if event is None:
+                    return
+                self._handle_event(event)
+            finally:
+                self._queue.task_done()
+
+    def start(self) -> None:
+        """Start the worker thread if not already running."""
+        if self._thread is not None:
+            return
+        thread = threading.Thread(target=self._run, daemon=True)
+        thread.start()
+        self._thread = thread
+
+    def stop(self, timeout: float = 2.0) -> None:
+        """Signal the worker thread to stop and wait for it to finish."""
+        thread = self._thread
+        self._thread = None
+        if thread is None:
+            return
+        self._queue.put(None)
+        thread.join(timeout=timeout)
+
+    def __enter__(self) -> Self:
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.stop()
+
+
 def save_wav(
     path: Path,
     audio: NDArray[np.int16],
@@ -226,6 +299,7 @@ def _record_once(config: Config, output_path: Path) -> int:
         return 1
 
     cancel_event = threading.Event()
+    event_queue: queue.Queue[str | None] = queue.Queue()
     source = MicSource(
         sample_rate=config.audio.sample_rate,
         channels=config.audio.channels,
@@ -234,34 +308,41 @@ def _record_once(config: Config, output_path: Path) -> int:
     captured_lock = threading.Lock()
     captured: list[NDArray[np.int16]] = []
     done_event = threading.Event()
+    cancelled_recording = threading.Event()
 
-    def _on_release() -> None:
-        clip = ptt.release()
-        if clip is not None:
-            with captured_lock:
-                captured.append(clip)
-            done_event.set()
+    def _on_clip(clip: NDArray[np.int16]) -> None:
+        with captured_lock:
+            captured.append(clip)
+        done_event.set()
+
+    def _on_cancel() -> None:
+        cancelled_recording.set()
 
     print(
         f"Hold '{config.audio.ptt_key}' to record, release to save "
-        f"(Esc to cancel, {_RECORD_TIMEOUT_S:.0f}s timeout)...",
+        f"(Esc to cancel recording, {_RECORD_TIMEOUT_S:.0f}s timeout)...",
         flush=True,
     )
 
     deadline = time.monotonic() + _RECORD_TIMEOUT_S
-    with HotkeyListener(
-        ptt_key=config.audio.ptt_key,
-        on_press=ptt.press,
-        on_release=_on_release,
-        cancel_event=cancel_event,
-        on_cancel=ptt.cancel,
+    with (
+        PTTWorker(
+            ptt,
+            event_queue,
+            on_clip=_on_clip,
+            on_cancel=_on_cancel,
+            ignore_idle_cancel=True,
+        ),
+        HotkeyListener(
+            ptt_key=config.audio.ptt_key,
+            event_queue=event_queue,
+            cancel_event=cancel_event,
+        ),
     ):
-        while not done_event.is_set() and not cancel_event.is_set():
+        while not done_event.is_set() and not cancelled_recording.is_set():
             timed_out_clip = ptt.check_timeout()
             if timed_out_clip is not None:
-                with captured_lock:
-                    captured.append(timed_out_clip)
-                done_event.set()
+                _on_clip(timed_out_clip)
                 break
             if time.monotonic() >= deadline:
                 ptt.cancel()
@@ -269,8 +350,7 @@ def _record_once(config: Config, output_path: Path) -> int:
                 return 1
             time.sleep(_POLL_SLEEP_S)
 
-    if cancel_event.is_set():
-        ptt.cancel()
+    if cancelled_recording.is_set():
         print("Recording cancelled.")
         return 1
 

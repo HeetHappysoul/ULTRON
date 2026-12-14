@@ -53,3 +53,9 @@
 - **Why:** Enables deterministic, sleep-free tests of `max_duration_s` auto-stop on fake clocks and ensures Linux CI imports and runs all unit tests cleanly without audio hardware or an X display.
 - **Choice:** Pin `numpy==2.4.6` (`>=3.11`) and `sounddevice==0.5.6; sys_platform == "win32"`.
 - **Why:** `numpy 2.5.x` requires Python `>=3.12`, whereas the project targets Python 3.11.
+
+## 2026-12-14 | T06 | Queue-decoupled HotkeyListener -> PTTWorker and scoped Esc cancellation
+- **Choice:** Decouple `HotkeyListener` so callbacks only enqueue `"press"`, `"release"`, and `"cancel"` onto a `queue.Queue`, processed sequentially on a dedicated `PTTWorker` thread.
+- **Why:** Keeps global keyboard hook callbacks instantaneous on Windows so OS hook timeouts never drop key events.
+- **Choice:** Clear `cancel_event` at the start of `PushToTalk.press()` and configure `PTTWorker(..., ignore_idle_cancel=True)` in `--record`.
+- **Why:** Ensures `Esc` cancels only an active recording/command rather than permanently disabling subsequent push-to-talk presses, and ignores `Esc` when not recording in `--record`.
