@@ -40,6 +40,9 @@ def test_normalize(raw: str, expected: str) -> None:
         ("start explorer", {"action": "open_app", "app": "explorer"}),
         ("open vs code", {"action": "open_app", "app": "vscode"}),
         ("launch vscode", {"action": "open_app", "app": "vscode"}),
+        ("open brave", {"action": "open_app", "app": "brave"}),
+        ("launch brave", {"action": "open_app", "app": "brave"}),
+        ("start brave", {"action": "open_app", "app": "brave"}),
         ("Close the tab!", {"action": "close_tab"}),
         ("close current tab", {"action": "close_tab"}),
         ("open a new tab", {"action": "new_tab"}),
@@ -101,7 +104,7 @@ def test_route_matches(utterance: str, expected_dict: dict[str, str]) -> None:
 
 def test_default_rules_all_valid_and_reachable() -> None:
     router = RuleRouter()
-    assert len(DEFAULT_RULES) == 31
+    assert len(DEFAULT_RULES) == 34
     for phrase, expected in DEFAULT_RULES.items():
         result = router.route(phrase)
         assert result.action is not None

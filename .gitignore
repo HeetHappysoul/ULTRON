@@ -16,6 +16,7 @@ venv/
 # Project runtime data
 logs/
 models/
+recordings/
 *.wav
 .env
 .env.*

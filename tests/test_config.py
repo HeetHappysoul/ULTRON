@@ -6,6 +6,7 @@ import pytest
 from ultron.config import (
     AppConfig,
     AppEntry,
+    AudioConfig,
     Config,
     ConfigError,
     ExecutorConfig,
@@ -24,10 +25,20 @@ _VALID_EXECUTOR = (
 
 _VALID_APPS = (
     "[apps]\n"
-    'chrome = { target = "chrome", window_title = "Google Chrome" }\n'
+    'chrome = { target = "chrome", window_title = "Google Chrome" }\n\n'
 )
 
-_VALID_TAIL = _VALID_EXECUTOR + _VALID_APPS
+_VALID_AUDIO = (
+    "[audio]\n"
+    "sample_rate = 16000\n"
+    "channels = 1\n"
+    'ptt_key = "ctrl_r"\n'
+    "min_duration_s = 0.3\n"
+    "max_duration_s = 15.0\n"
+    "beep = true\n\n"
+)
+
+_VALID_TAIL = _VALID_EXECUTOR + _VALID_APPS + _VALID_AUDIO
 
 
 def _write_toml(tmp_path: Path, content: str) -> Path:
@@ -53,6 +64,14 @@ def test_load_valid_config_and_frozen(tmp_path: Path) -> None:
             poll_interval_ms=50,
             browser_processes=("chrome.exe", "firefox.exe"),
             no_type_processes=("powershell.exe", "cmd.exe"),
+        ),
+        audio=AudioConfig(
+            sample_rate=16000,
+            channels=1,
+            ptt_key="ctrl_r",
+            min_duration_s=0.3,
+            max_duration_s=15.0,
+            beep=True,
         ),
         apps={"chrome": AppEntry(target="chrome", window_title="Google Chrome")},
     )
@@ -90,7 +109,22 @@ def test_load_repo_root_config() -> None:
         "cmd.exe",
         "conhost.exe",
     )
-    assert set(cfg.apps) == {"chrome", "notepad", "calculator", "explorer", "vscode"}
+    assert cfg.audio == AudioConfig(
+        sample_rate=16000,
+        channels=1,
+        ptt_key="ctrl_r",
+        min_duration_s=0.3,
+        max_duration_s=15.0,
+        beep=True,
+    )
+    assert set(cfg.apps) == {
+        "chrome",
+        "notepad",
+        "calculator",
+        "explorer",
+        "vscode",
+        "brave",
+    }
 
 
 def test_missing_file_raises_config_error(tmp_path: Path) -> None:
@@ -134,11 +168,19 @@ def test_unknown_section_raises_config_error(tmp_path: Path) -> None:
         '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
         'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\nextra = 1\n\n'
-        + _VALID_APPS,
+        + _VALID_APPS
+        + _VALID_AUDIO,
         '[app]\nlog_level = "INFO"\n\n'
         '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
-        + '[apps]\nchrome = { target = "chrome", window_title = "Google Chrome", extra = "x" }\n',
+        + '[apps]\nchrome = { target = "chrome", window_title = "Google Chrome", extra = "x" }\n\n'
+        + _VALID_AUDIO,
+        '[app]\nlog_level = "INFO"\n\n'
+        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + _VALID_APPS
+        + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\n'
+        'min_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = true\nextra = 1\n',
     ],
 )
 def test_unknown_key_raises_config_error(tmp_path: Path, toml_body: str) -> None:
@@ -153,15 +195,22 @@ def test_unknown_key_raises_config_error(tmp_path: Path, toml_body: str) -> None
         '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n' + _VALID_TAIL,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\n\n' + _VALID_TAIL,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
-        + _VALID_APPS,
-        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
-        + _VALID_EXECUTOR,
-        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
-        '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n\n'
-        + _VALID_APPS,
+        + _VALID_APPS
+        + _VALID_AUDIO,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
-        + '[apps]\nchrome = { target = "chrome" }\n',
+        + _VALID_AUDIO,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + _VALID_APPS,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n\n'
+        + _VALID_APPS
+        + _VALID_AUDIO,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + '[apps]\nchrome = { target = "chrome" }\n\n'
+        + _VALID_AUDIO,
     ],
 )
 def test_missing_section_or_key_raises_config_error(
@@ -207,10 +256,24 @@ def test_missing_section_or_key_raises_config_error(
         'browser_processes = ["chrome.exe"]\nno_type_processes = "cmd.exe"\n\n' + _VALID_APPS,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
-        + '[apps]\nchrome = "chrome"\n',
+        + '[apps]\nchrome = "chrome"\n\n'
+        + _VALID_AUDIO,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
-        + '[apps]\nchrome = { target = "", window_title = "Google Chrome" }\n',
+        + '[apps]\nchrome = { target = "", window_title = "Google Chrome" }\n\n'
+        + _VALID_AUDIO,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + _VALID_APPS
+        + '[audio]\nsample_rate = 0\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = true\n',
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + _VALID_APPS
+        + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 5.0\nmax_duration_s = 1.0\nbeep = true\n',
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + _VALID_APPS
+        + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = "yes"\n',
     ],
 )
 def test_wrong_type_or_bounds_raises_config_error(tmp_path: Path, toml_body: str) -> None:

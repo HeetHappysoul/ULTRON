@@ -43,3 +43,10 @@
 - Updated `src/ultron/executor.py` with `foreground_process()` on `OSBackend`, process-based `RequireBrowser`, 16-char chunked typing with cancel checks, and `--live` CLI (with 5s countdown, non-Windows refusal).
 - Updated `tests/fakes.py` and `tests/test_executor.py`, added `tests/test_win_backend.py`, and updated `README.md` (`Status: T05`).
 - Addressed `CHANGES T05`: added `[executor].no_type_processes` terminal typing guard to `config.toml`, `config.py`, `executor.py`, and tests; updated both YouTube templates in `router.py` to extract original-case/punctuation queries with normalized fallback and tests.
+
+## 2026-12-14 | T06 — Push-to-talk recording
+- Created branch `task/T06-push-to-talk` from updated `main` (`02510b7`).
+- Added `brave` to `config.toml` `[apps]` and `open/launch/start brave` to `src/ultron/router.py`, plus `[audio]` config and validation in `src/ultron/config.py`, and `recordings/` to `.gitignore`.
+- Installed `numpy==2.4.6` and `sounddevice==0.5.6` (`; sys_platform == "win32"`) into `.venv` and recorded them in `pyproject.toml` and `docs/SYSTEM_CHANGES.md` (along with the medium-risk human-only keyboard-hook/mic entry).
+- Implemented `AudioSource`, lazy `MicSource`, `PushToTalk` (`IDLE -> RECORDING -> IDLE`, min/max duration, Esc discard, async Windows `winsound.Beep`), `save_wav()`, and `python -m ultron.audio --record` CLI in `src/ultron/audio.py`.
+- Implemented non-suppressing `HotkeyListener` with key-repeat filtering and Esc cancel in `src/ultron/hotkeys.py`, plus unit tests in `tests/test_audio.py`, `tests/test_hotkeys.py`, and updated `tests/test_config.py`, `tests/test_router.py`, `tests/test_executor.py`, and `README.md` (`Status: T06`).

@@ -1,0 +1,180 @@
+import sys
+import threading
+import wave
+from pathlib import Path
+
+import numpy as np
+import pytest
+from numpy.typing import NDArray
+
+from ultron.audio import MicSource, PTTState, PushToTalk, main, save_wav
+from ultron.config import AudioConfig
+
+
+class _FakeAudioSource:
+    def __init__(self, clip: NDArray[np.int16]) -> None:
+        self._clip = clip
+        self.start_calls = 0
+        self.stop_calls = 0
+
+    def start(self) -> None:
+        self.start_calls += 1
+
+    def stop(self) -> NDArray[np.int16]:
+        self.stop_calls += 1
+        return self._clip
+
+
+class _FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _audio_config(*, beep: bool = False) -> AudioConfig:
+    return AudioConfig(
+        sample_rate=16000,
+        channels=1,
+        ptt_key="ctrl_r",
+        min_duration_s=0.3,
+        max_duration_s=15.0,
+        beep=beep,
+    )
+
+
+def test_press_release_returns_clip_and_resets_state() -> None:
+    expected = np.array([0, 1000, -1000, 500], dtype=np.int16)
+    source = _FakeAudioSource(expected)
+    clock = _FakeClock()
+    beeps: list[tuple[int, int]] = []
+    ptt = PushToTalk(
+        source,
+        _audio_config(beep=True),
+        clock=clock,
+        beep_fn=lambda hz, ms: beeps.append((hz, ms)),
+    )
+
+    assert ptt.state is PTTState.IDLE
+    assert ptt.press() is True
+    assert ptt.state is PTTState.RECORDING
+    assert ptt.press() is False  # already recording
+    clock.advance(1.2)
+    clip = ptt.release()
+
+    assert ptt.state is PTTState.IDLE
+    assert clip is not None
+    assert np.array_equal(clip, expected)
+    assert source.start_calls == 1
+    assert source.stop_calls == 1
+    assert beeps == [(880, 80), (660, 80)]
+
+
+def test_short_tap_is_discarded() -> None:
+    source = _FakeAudioSource(np.array([10, 20, 30], dtype=np.int16))
+    clock = _FakeClock()
+    ptt = PushToTalk(source, _audio_config(), clock=clock)
+
+    assert ptt.press() is True
+    clock.advance(0.1)
+    assert ptt.release() is None
+    assert ptt.state is PTTState.IDLE
+    assert source.stop_calls == 1
+
+
+def test_auto_stop_at_max_duration() -> None:
+    expected = np.array([123, -456, 789], dtype=np.int16)
+    source = _FakeAudioSource(expected)
+    clock = _FakeClock()
+    ptt = PushToTalk(source, _audio_config(), clock=clock)
+
+    assert ptt.press() is True
+    clock.advance(5.0)
+    assert ptt.check_timeout() is None
+    assert ptt.state is PTTState.RECORDING
+
+    clock.advance(10.0)  # total 15.0s == max_duration_s
+    clip = ptt.check_timeout()
+    assert clip is not None
+    assert np.array_equal(clip, expected)
+    assert ptt.state is PTTState.IDLE
+    assert source.stop_calls == 1
+    assert ptt.release() is None
+
+
+def test_esc_cancel_discards_recording_in_progress() -> None:
+    source = _FakeAudioSource(np.array([1, 2, 3, 4], dtype=np.int16))
+    clock = _FakeClock()
+    cancel_event = threading.Event()
+    ptt = PushToTalk(
+        source,
+        _audio_config(),
+        clock=clock,
+        cancel_event=cancel_event,
+    )
+
+    assert ptt.press() is True
+    clock.advance(1.0)
+    ptt.cancel()
+
+    assert cancel_event.is_set()
+    assert ptt.state is PTTState.IDLE
+    assert source.stop_calls == 1
+    assert ptt.release() is None
+    assert ptt.press() is False
+
+
+def test_external_cancel_event_discards_on_release() -> None:
+    source = _FakeAudioSource(np.array([1, 2, 3, 4], dtype=np.int16))
+    clock = _FakeClock()
+    cancel_event = threading.Event()
+    ptt = PushToTalk(
+        source,
+        _audio_config(),
+        clock=clock,
+        cancel_event=cancel_event,
+    )
+
+    assert ptt.press() is True
+    clock.advance(1.0)
+    cancel_event.set()
+    assert ptt.release() is None
+    assert ptt.state is PTTState.IDLE
+
+
+def test_save_wav_writes_valid_pcm_wave(tmp_path: Path) -> None:
+    samples = np.array([0, 16384, -16384, 32767, -32768], dtype=np.int16)
+    wav_path = tmp_path / "recordings" / "test.wav"
+    written = save_wav(wav_path, samples, sample_rate=16000, channels=1)
+
+    assert written == wav_path
+    assert wav_path.is_file()
+    with wave.open(str(wav_path), "rb") as wf:
+        assert wf.getnchannels() == 1
+        assert wf.getsampwidth() == 2
+        assert wf.getframerate() == 16000
+        assert wf.getnframes() == len(samples)
+        raw_frames = wf.readframes(len(samples))
+    restored = np.frombuffer(raw_frames, dtype=np.int16)
+    assert np.array_equal(restored, samples)
+
+
+def test_mic_source_refuses_non_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    with pytest.raises(RuntimeError, match="only supported on Windows"):
+        MicSource()
+
+
+def test_cli_record_refuses_non_windows(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    repo_config = Path(__file__).resolve().parents[1] / "config.toml"
+    exit_code = main(["--config", str(repo_config), "--record"])
+    assert exit_code == 1
+    assert "only supported on Windows" in capsys.readouterr().err

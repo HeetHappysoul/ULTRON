@@ -47,3 +47,9 @@
 - **Why:** Prevents `type_text` from typing into active shell/terminal windows (`windowsterminal.exe`, `powershell.exe`, `pwsh.exe`, `cmd.exe`, `conhost.exe`).
 - **Choice:** Extract YouTube queries from the original input (after leading-filler removal and stripping one trailing `"."`), falling back to the normalized query when trailing fillers or formatting prevent an original-text match.
 - **Why:** Preserves punctuation and casing such as `"lofi & chill"` and `"AC/DC"` while maintaining support for trailing filler words like `"please"`.
+
+## 2026-12-14 | T06 | Push-to-talk clock-based auto-stop and lazy Windows audio/hotkey imports
+- **Choice:** Expose `PushToTalk.check_timeout()` using the injected `clock` rather than a wall-clock `threading.Timer`, and keep `MicSource`/`HotkeyListener` Windows imports (`sounddevice`, `winsound`, `pynput`) lazy inside runtime methods/`__init__`.
+- **Why:** Enables deterministic, sleep-free tests of `max_duration_s` auto-stop on fake clocks and ensures Linux CI imports and runs all unit tests cleanly without audio hardware or an X display.
+- **Choice:** Pin `numpy==2.4.6` (`>=3.11`) and `sounddevice==0.5.6; sys_platform == "win32"`.
+- **Why:** `numpy 2.5.x` requires Python `>=3.12`, whereas the project targets Python 3.11.

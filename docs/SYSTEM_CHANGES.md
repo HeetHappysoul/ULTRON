@@ -57,3 +57,27 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** low
 - **Result:** Installed `pynput-1.8.2` (with transitive dependency `six-1.17.0`) in `.venv`.
 - **Undo:** `.venv\Scripts\python -m pip uninstall -y pynput` (via `pip uninstall pynput`)
+
+## 2026-12-14 11:03 | T06 | Install numpy==2.4.6 in .venv
+- **Why:** Approved dependency for audio sample buffers and WAV serialization (latest stable supporting Python 3.11).
+- **Command:** `.venv\Scripts\python -m pip install --no-input numpy==2.4.6`
+- **Touches:** `.venv\` packages only.
+- **Risk:** low
+- **Result:** Installed `numpy-2.4.6` in `.venv`.
+- **Undo:** `.venv\Scripts\python -m pip uninstall -y numpy` (via `pip uninstall numpy`)
+
+## 2026-12-14 11:03 | T06 | Install sounddevice==0.5.6 in .venv
+- **Why:** Approved Windows-only dependency for `MicSource` (`sounddevice.InputStream`).
+- **Command:** `.venv\Scripts\python -m pip install --no-input sounddevice==0.5.6`
+- **Touches:** `.venv\` packages only (plus bundled PortAudio DLL inside `.venv`).
+- **Risk:** low
+- **Result:** Installed `sounddevice-0.5.6` (with transitive dependencies `cffi-2.1.1`, `pycparser-3.12`) in `.venv`.
+- **Undo:** `.venv\Scripts\python -m pip uninstall -y sounddevice` (via `pip uninstall sounddevice`)
+
+## 2026-12-14 11:03 | T06 | Keyboard hook (pynput Listener) and microphone access (sounddevice InputStream)
+- **Why:** Push-to-talk recording CLI (`--record`) monitors global `ptt_key`/`Esc` key events (non-suppressing) and captures mono 16 kHz microphone input with a 30 s overall timeout and 15 s max recording duration.
+- **Command:** `.venv\Scripts\python -m ultron.audio --record`
+- **Touches:** Global keyboard hook (read-only listener, Esc kill switch, 30 s timeout) and default microphone input device, writing `recordings/test.wav` (gitignored).
+- **Risk:** med
+- **Result:** Not run by agent; human-only live test (see Human live test checklist).
+- **Undo:** Press `Esc` or `Ctrl+C` (or wait for 30 s timeout); delete `recordings/test.wav` if present.

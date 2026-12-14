@@ -1,0 +1,327 @@
+import argparse
+import sys
+import threading
+import time
+import wave
+from collections.abc import Callable, Sequence
+from enum import StrEnum
+from pathlib import Path
+from typing import Any, Protocol
+
+import numpy as np
+from numpy.typing import NDArray
+
+from ultron.config import AudioConfig, Config, load_config
+from ultron.hotkeys import HotkeyListener
+
+_START_BEEP_HZ = 880
+_STOP_BEEP_HZ = 660
+_BEEP_DURATION_MS = 80
+_RECORD_TIMEOUT_S = 30.0
+_POLL_SLEEP_S = 0.02
+
+
+class PTTState(StrEnum):
+    """Push-to-talk recorder states."""
+
+    IDLE = "idle"
+    RECORDING = "recording"
+
+
+class AudioSource(Protocol):
+    """Abstract audio capture source returning int16 PCM samples."""
+
+    def start(self) -> None: ...
+
+    def stop(self) -> NDArray[np.int16]: ...
+
+
+def _play_beep_async(freq_hz: int, duration_ms: int) -> None:
+    if sys.platform != "win32":
+        return
+
+    def _beep() -> None:
+        try:
+            import winsound
+
+            winsound.Beep(freq_hz, duration_ms)
+        except (RuntimeError, OSError):
+            pass
+
+    threading.Thread(target=_beep, daemon=True).start()
+
+
+class MicSource:
+    """Windows microphone capture using sounddevice InputStream (lazy-imported)."""
+
+    def __init__(self, sample_rate: int = 16000, channels: int = 1) -> None:
+        if sys.platform != "win32":
+            raise RuntimeError("MicSource is only supported on Windows")
+        import sounddevice as sd
+
+        self._sd = sd
+        self._sample_rate = sample_rate
+        self._channels = channels
+        self._lock = threading.Lock()
+        self._frames: list[NDArray[np.int16]] = []
+        self._stream: Any = None
+
+    def _callback(
+        self,
+        indata: NDArray[np.int16],
+        _frames: int,
+        _time_info: Any,
+        _status: Any,
+    ) -> None:
+        chunk = np.asarray(indata, dtype=np.int16).reshape(-1).copy()
+        with self._lock:
+            self._frames.append(chunk)
+
+    def start(self) -> None:
+        """Open and start the sounddevice InputStream."""
+        if self._stream is not None:
+            return
+        with self._lock:
+            self._frames.clear()
+        stream = self._sd.InputStream(
+            samplerate=self._sample_rate,
+            channels=self._channels,
+            dtype="int16",
+            callback=self._callback,
+        )
+        stream.start()
+        self._stream = stream
+
+    def stop(self) -> NDArray[np.int16]:
+        """Stop and close the InputStream and return collected int16 samples."""
+        stream = self._stream
+        self._stream = None
+        if stream is not None:
+            try:
+                stream.stop()
+            finally:
+                stream.close()
+        with self._lock:
+            if not self._frames:
+                return np.empty(0, dtype=np.int16)
+            collected = np.concatenate(self._frames)
+            self._frames.clear()
+            return collected.astype(np.int16, copy=False)
+
+
+class PushToTalk:
+    """Thread-safe IDLE -> RECORDING -> IDLE push-to-talk controller."""
+
+    def __init__(
+        self,
+        source: AudioSource,
+        config: AudioConfig | Config,
+        clock: Callable[[], float] = time.monotonic,
+        cancel_event: threading.Event | None = None,
+        beep_fn: Callable[[int, int], None] = _play_beep_async,
+    ) -> None:
+        self._source = source
+        self._config = config.audio if isinstance(config, Config) else config
+        self._clock = clock
+        self.cancel_event = cancel_event if cancel_event is not None else threading.Event()
+        self._beep_fn = beep_fn
+        self._lock = threading.Lock()
+        self._state = PTTState.IDLE
+        self._started_at: float | None = None
+
+    @property
+    def state(self) -> PTTState:
+        """Current state of the push-to-talk controller."""
+        with self._lock:
+            return self._state
+
+    def _emit_beep(self, freq_hz: int) -> None:
+        if self._config.beep:
+            self._beep_fn(freq_hz, _BEEP_DURATION_MS)
+
+    def press(self) -> bool:
+        """Start recording if IDLE and not cancelled."""
+        with self._lock:
+            if self._state is PTTState.RECORDING or self.cancel_event.is_set():
+                return False
+            self._source.start()
+            self._started_at = self._clock()
+            self._state = PTTState.RECORDING
+        self._emit_beep(_START_BEEP_HZ)
+        return True
+
+    def release(self) -> NDArray[np.int16] | None:
+        """Stop recording and return clip, or None if cancelled or too short."""
+        with self._lock:
+            if self._state is not PTTState.RECORDING:
+                return None
+            started_at = self._started_at if self._started_at is not None else self._clock()
+            duration = self._clock() - started_at
+            clip = self._source.stop()
+            self._state = PTTState.IDLE
+            self._started_at = None
+
+        self._emit_beep(_STOP_BEEP_HZ)
+
+        if self.cancel_event.is_set():
+            return None
+        if duration < self._config.min_duration_s:
+            return None
+        return clip
+
+    def check_timeout(self) -> NDArray[np.int16] | None:
+        """Auto-stop if max_duration_s elapsed, or discard if Esc/cancelled."""
+        with self._lock:
+            if self._state is not PTTState.RECORDING:
+                return None
+            started_at = self._started_at if self._started_at is not None else self._clock()
+            elapsed = self._clock() - started_at
+            cancelled = self.cancel_event.is_set()
+            if not cancelled and elapsed < self._config.max_duration_s:
+                return None
+            clip = self._source.stop()
+            self._state = PTTState.IDLE
+            self._started_at = None
+
+        self._emit_beep(_STOP_BEEP_HZ)
+        if cancelled:
+            return None
+        return clip
+
+    def cancel(self) -> None:
+        """Set cancel_event and discard any recording in progress."""
+        self.cancel_event.set()
+        stopped = False
+        with self._lock:
+            if self._state is PTTState.RECORDING:
+                self._source.stop()
+                self._state = PTTState.IDLE
+                self._started_at = None
+                stopped = True
+        if stopped:
+            self._emit_beep(_STOP_BEEP_HZ)
+
+
+def save_wav(
+    path: Path,
+    audio: NDArray[np.int16],
+    sample_rate: int = 16000,
+    channels: int = 1,
+) -> Path:
+    """Write int16 PCM audio samples to a WAV file using stdlib wave."""
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    pcm = np.asarray(audio, dtype=np.int16)
+    with wave.open(str(out_path), "wb") as wf:
+        wf.setnchannels(channels)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm.tobytes())
+    return out_path
+
+
+def _record_once(config: Config, output_path: Path) -> int:
+    if sys.platform != "win32":
+        print("Error: --record is only supported on Windows.", file=sys.stderr)
+        return 1
+
+    cancel_event = threading.Event()
+    source = MicSource(
+        sample_rate=config.audio.sample_rate,
+        channels=config.audio.channels,
+    )
+    ptt = PushToTalk(source, config.audio, cancel_event=cancel_event)
+    captured_lock = threading.Lock()
+    captured: list[NDArray[np.int16]] = []
+    done_event = threading.Event()
+
+    def _on_release() -> None:
+        clip = ptt.release()
+        if clip is not None:
+            with captured_lock:
+                captured.append(clip)
+            done_event.set()
+
+    print(
+        f"Hold '{config.audio.ptt_key}' to record, release to save "
+        f"(Esc to cancel, {_RECORD_TIMEOUT_S:.0f}s timeout)...",
+        flush=True,
+    )
+
+    deadline = time.monotonic() + _RECORD_TIMEOUT_S
+    with HotkeyListener(
+        ptt_key=config.audio.ptt_key,
+        on_press=ptt.press,
+        on_release=_on_release,
+        cancel_event=cancel_event,
+        on_cancel=ptt.cancel,
+    ):
+        while not done_event.is_set() and not cancel_event.is_set():
+            timed_out_clip = ptt.check_timeout()
+            if timed_out_clip is not None:
+                with captured_lock:
+                    captured.append(timed_out_clip)
+                done_event.set()
+                break
+            if time.monotonic() >= deadline:
+                ptt.cancel()
+                print("Timed out waiting for recording.", file=sys.stderr)
+                return 1
+            time.sleep(_POLL_SLEEP_S)
+
+    if cancel_event.is_set():
+        ptt.cancel()
+        print("Recording cancelled.")
+        return 1
+
+    with captured_lock:
+        clip = captured[0]
+
+    save_wav(
+        output_path,
+        clip,
+        sample_rate=config.audio.sample_rate,
+        channels=config.audio.channels,
+    )
+    duration_s = len(clip) / config.audio.sample_rate
+    peak_i16 = int(np.max(np.abs(clip.astype(np.int32)))) if clip.size else 0
+    peak_norm = peak_i16 / 32768.0
+    print(
+        f"Saved {output_path}: duration={duration_s:.2f}s, "
+        f"peak={peak_i16} ({peak_norm:.3f})"
+    )
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint for push-to-talk audio recording."""
+    parser = argparse.ArgumentParser(description="Ultron push-to-talk audio CLI.")
+    parser.add_argument(
+        "--record",
+        action="store_true",
+        help="Wait for one push-to-talk recording and save recordings/test.wav.",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("config.toml"),
+        help="Path to config.toml (default: config.toml).",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("recordings/test.wav"),
+        help="Output WAV path (default: recordings/test.wav).",
+    )
+    args = parser.parse_args(argv)
+
+    if not args.record:
+        parser.print_help()
+        return 0
+
+    cfg = load_config(args.config)
+    return _record_once(cfg, args.output)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

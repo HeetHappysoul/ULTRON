@@ -11,6 +11,7 @@ from ultron.actions import Action, ActionType, parse_action
 from ultron.config import (
     AppConfig,
     AppEntry,
+    AudioConfig,
     Config,
     ExecutorConfig,
     TelemetryConfig,
@@ -54,6 +55,14 @@ def _make_config(
                 "cmd.exe",
                 "conhost.exe",
             ),
+        ),
+        audio=AudioConfig(
+            sample_rate=16000,
+            channels=1,
+            ptt_key="ctrl_r",
+            min_duration_s=0.3,
+            max_duration_s=15.0,
+            beep=True,
         ),
         apps={
             "chrome": AppEntry(target="chrome", window_title="Google Chrome"),

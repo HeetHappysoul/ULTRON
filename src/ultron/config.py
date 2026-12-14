@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import Any
 
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
-_EXPECTED_SECTIONS = frozenset({"app", "telemetry", "executor", "apps"})
+_EXPECTED_SECTIONS = frozenset({"app", "telemetry", "executor", "apps", "audio"})
 _EXPECTED_APP_KEYS = frozenset({"log_level"})
 _EXPECTED_TELEMETRY_KEYS = frozenset({"log_dir", "latency_file"})
 _EXPECTED_EXECUTOR_KEYS = frozenset(
@@ -20,6 +20,16 @@ _EXPECTED_EXECUTOR_KEYS = frozenset(
     }
 )
 _EXPECTED_APP_ENTRY_KEYS = frozenset({"target", "window_title"})
+_EXPECTED_AUDIO_KEYS = frozenset(
+    {
+        "sample_rate",
+        "channels",
+        "ptt_key",
+        "min_duration_s",
+        "max_duration_s",
+        "beep",
+    }
+)
 
 
 class ConfigError(Exception):
@@ -61,12 +71,25 @@ class AppEntry:
 
 
 @dataclass(frozen=True)
+class AudioConfig:
+    """Push-to-talk audio configuration."""
+
+    sample_rate: int
+    channels: int
+    ptt_key: str
+    min_duration_s: float
+    max_duration_s: float
+    beep: bool
+
+
+@dataclass(frozen=True)
 class Config:
     """Top-level Ultron configuration."""
 
     app: AppConfig
     telemetry: TelemetryConfig
     executor: ExecutorConfig
+    audio: AudioConfig
     apps: Mapping[str, AppEntry] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
@@ -211,6 +234,7 @@ def load_config(path: Path) -> Config:
     telemetry_table = _validate_table(raw, "telemetry", _EXPECTED_TELEMETRY_KEYS)
     executor_table = _validate_table(raw, "executor", _EXPECTED_EXECUTOR_KEYS)
     apps_table = _validate_table(raw, "apps", None)
+    audio_table = _validate_table(raw, "audio", _EXPECTED_AUDIO_KEYS)
 
     log_level = _require_non_empty_str(app_table, "[app]", "log_level")
     if log_level not in _VALID_LOG_LEVELS:
@@ -242,9 +266,24 @@ def load_config(path: Path) -> Config:
 
     apps_cfg = _parse_apps(apps_table)
 
+    min_duration_s = _require_positive_float(audio_table, "[audio]", "min_duration_s")
+    max_duration_s = _require_positive_float(audio_table, "[audio]", "max_duration_s")
+    if max_duration_s < min_duration_s:
+        raise ConfigError("[audio].max_duration_s must be >= [audio].min_duration_s")
+
+    audio_cfg = AudioConfig(
+        sample_rate=_require_positive_int(audio_table, "[audio]", "sample_rate"),
+        channels=_require_positive_int(audio_table, "[audio]", "channels"),
+        ptt_key=_require_non_empty_str(audio_table, "[audio]", "ptt_key"),
+        min_duration_s=min_duration_s,
+        max_duration_s=max_duration_s,
+        beep=_require_bool(audio_table, "[audio]", "beep"),
+    )
+
     return Config(
         app=AppConfig(log_level=log_level),
         telemetry=TelemetryConfig(log_dir=log_dir, latency_file=latency_file),
         executor=executor_cfg,
+        audio=audio_cfg,
         apps=apps_cfg,
     )

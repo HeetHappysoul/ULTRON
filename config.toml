@@ -18,3 +18,12 @@ notepad = { target = "notepad.exe", window_title = "Notepad" }
 calculator = { target = "calc.exe", window_title = "Calculator" }
 explorer = { target = "explorer.exe", window_title = "File Explorer" }
 vscode = { target = "code", window_title = "Visual Studio Code" }
+brave = { target = "brave", window_title = "Brave" }
+
+[audio]
+sample_rate = 16000
+channels = 1
+ptt_key = "ctrl_r"
+min_duration_s = 0.3
+max_duration_s = 15.0
+beep = true
