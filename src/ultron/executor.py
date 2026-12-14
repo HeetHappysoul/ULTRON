@@ -200,6 +200,10 @@ class Executor:
             title = self._backend.foreground_title()
             if not title.strip():
                 return ("failed", "no window in focus")
+            proc = self._backend.foreground_process().strip().lower()
+            blocked = {p.lower() for p in self._config.executor.no_type_processes}
+            if proc and proc in blocked:
+                return ("failed", "typing into a terminal is blocked")
             return None
         if isinstance(step, WaitForeground):
             outcome = self._wait_foreground(step.title_contains)

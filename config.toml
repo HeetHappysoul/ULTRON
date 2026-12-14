@@ -10,6 +10,7 @@ dry_run = true
 focus_timeout_s = 5.0
 poll_interval_ms = 50
 browser_processes = ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"]
+no_type_processes = ["windowsterminal.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe"]
 
 [apps]
 chrome = { target = "chrome", window_title = "Google Chrome" }

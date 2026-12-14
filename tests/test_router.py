@@ -53,6 +53,22 @@ def test_normalize(raw: str, expected: str) -> None:
             {"action": "search_youtube", "query": "lofi beats"},
         ),
         (
+            "search youtube for lofi & chill",
+            {"action": "search_youtube", "query": "lofi & chill"},
+        ),
+        (
+            "Play AC/DC on YouTube.",
+            {"action": "search_youtube", "query": "AC/DC"},
+        ),
+        (
+            "Hey Ultron, please search YouTube for lofi & chill.",
+            {"action": "search_youtube", "query": "lofi & chill"},
+        ),
+        (
+            "Play lofi beats on YouTube please",
+            {"action": "search_youtube", "query": "lofi beats"},
+        ),
+        (
             "type Hello, World!",
             {"action": "type_text", "text": "Hello, World!"},
         ),

@@ -42,3 +42,4 @@
 - Implemented `WindowsBackend` in `src/ultron/win_backend.py` with lazy Windows imports (`__init__`-only), `os.startfile`, `pynput.keyboard.Controller`, `webbrowser.open`, `foreground_title()`, and `foreground_process()`.
 - Updated `src/ultron/executor.py` with `foreground_process()` on `OSBackend`, process-based `RequireBrowser`, 16-char chunked typing with cancel checks, and `--live` CLI (with 5s countdown, non-Windows refusal).
 - Updated `tests/fakes.py` and `tests/test_executor.py`, added `tests/test_win_backend.py`, and updated `README.md` (`Status: T05`).
+- Addressed `CHANGES T05`: added `[executor].no_type_processes` terminal typing guard to `config.toml`, `config.py`, `executor.py`, and tests; updated both YouTube templates in `router.py` to extract original-case/punctuation queries with normalized fallback and tests.

@@ -34,6 +34,10 @@ _LEADING_FILLER_RE = re.compile(
 _TYPE_CMD_RE = re.compile(r"^type\s+(.+)$", re.IGNORECASE | re.DOTALL)
 _SEARCH_YOUTUBE_FOR_RE = re.compile(r"^search youtube for (.+)$")
 _PLAY_ON_YOUTUBE_RE = re.compile(r"^play (.+) on youtube$")
+_ORIG_SEARCH_YOUTUBE_FOR_RE = re.compile(
+    r"^search\s+youtube\s+for\s+(.+)$", re.IGNORECASE
+)
+_ORIG_PLAY_ON_YOUTUBE_RE = re.compile(r"^play\s+(.+)\s+on\s+youtube$", re.IGNORECASE)
 
 DEFAULT_RULES: dict[str, dict[str, str]] = {
     "open chrome": {"action": "open_app", "app": "chrome"},
@@ -112,20 +116,43 @@ def normalize(text: str) -> str:
     return _strip_edge_fillers(normalized)
 
 
-def _extract_type_text(original: str) -> str | None:
+def _strip_leading_fillers(original: str) -> str:
     rest = original.lstrip()
     while rest:
         match = _LEADING_FILLER_RE.match(rest)
         if not match:
             break
         rest = rest[match.end() :].lstrip()
+    return rest
+
+
+def _strip_one_trailing_dot(text: str) -> str:
+    cleaned = text.strip()
+    if cleaned.endswith("."):
+        cleaned = cleaned[:-1].strip()
+    return cleaned
+
+
+def _extract_type_text(original: str) -> str | None:
+    rest = _strip_leading_fillers(original)
     cmd_match = _TYPE_CMD_RE.match(rest)
     if not cmd_match:
         return None
-    extracted = cmd_match.group(1).strip()
-    if extracted.endswith("."):
-        extracted = extracted[:-1].strip()
-    return extracted or None
+    return _strip_one_trailing_dot(cmd_match.group(1)) or None
+
+
+def _extract_youtube_query(
+    original: str,
+    pattern: re.Pattern[str],
+    fallback: str,
+) -> str:
+    rest = _strip_one_trailing_dot(_strip_leading_fillers(original))
+    match = pattern.match(rest)
+    if match:
+        extracted = match.group(1).strip()
+        if extracted:
+            return extracted
+    return fallback
 
 
 class RuleRouter:
@@ -173,9 +200,10 @@ class RuleRouter:
 
         yt_for_match = _SEARCH_YOUTUBE_FOR_RE.match(norm)
         if yt_for_match:
-            action = safe_parse(
-                {"action": "search_youtube", "query": yt_for_match.group(1)}
+            query = _extract_youtube_query(
+                text, _ORIG_SEARCH_YOUTUBE_FOR_RE, yt_for_match.group(1)
             )
+            action = safe_parse({"action": "search_youtube", "query": query})
             return RouteResult(
                 action=action,
                 matched_rule="search youtube for <query>",
@@ -183,9 +211,10 @@ class RuleRouter:
 
         play_yt_match = _PLAY_ON_YOUTUBE_RE.match(norm)
         if play_yt_match:
-            action = safe_parse(
-                {"action": "search_youtube", "query": play_yt_match.group(1)}
+            query = _extract_youtube_query(
+                text, _ORIG_PLAY_ON_YOUTUBE_RE, play_yt_match.group(1)
             )
+            action = safe_parse({"action": "search_youtube", "query": query})
             return RouteResult(
                 action=action,
                 matched_rule="play <query> on youtube",

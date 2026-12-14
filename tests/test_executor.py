@@ -47,6 +47,13 @@ def _make_config(
             focus_timeout_s=focus_timeout_s,
             poll_interval_ms=poll_interval_ms,
             browser_processes=("chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"),
+            no_type_processes=(
+                "windowsterminal.exe",
+                "powershell.exe",
+                "pwsh.exe",
+                "cmd.exe",
+                "conhost.exe",
+            ),
         ),
         apps={
             "chrome": AppEntry(target="chrome", window_title="Google Chrome"),
@@ -265,10 +272,32 @@ def test_require_any_window_fails_on_empty_title() -> None:
     assert backend.calls == [("foreground_title", ())]
 
 
+def test_require_any_window_blocks_terminal_processes() -> None:
+    cfg = _make_config()
+    for term_proc in (
+        "windowsterminal.exe",
+        "powershell.exe",
+        "pwsh.exe",
+        "cmd.exe",
+        "conhost.exe",
+    ):
+        backend = FakeBackend(titles=["Windows PowerShell"], processes=[term_proc])
+        result = Executor(backend, cfg, threading.Event()).execute(
+            parse_action({"action": "type_text", "text": "hello"})
+        )
+        assert result.status == "failed"
+        assert result.detail == "typing into a terminal is blocked"
+        assert result.steps_run == 0
+        assert backend.calls == [
+            ("foreground_title", ()),
+            ("foreground_process", ()),
+        ]
+
+
 def test_chunked_typing_sends_16_char_chunks() -> None:
     cfg = _make_config()
     text = "0123456789abcdefGHIJKLMNOPQRSTUVwx"  # 34 chars -> 16 + 16 + 2
-    backend = FakeBackend(titles=["Untitled - Notepad"])
+    backend = FakeBackend(titles=["Untitled - Notepad"], processes=["notepad.exe"])
     result = Executor(backend, cfg, threading.Event()).execute(
         parse_action({"action": "type_text", "text": text})
     )
@@ -276,6 +305,7 @@ def test_chunked_typing_sends_16_char_chunks() -> None:
     assert result.steps_run == 2
     assert backend.calls == [
         ("foreground_title", ()),
+        ("foreground_process", ()),
         ("type_text", ("0123456789abcdef",)),
         ("type_text", ("GHIJKLMNOPQRSTUV",)),
         ("type_text", ("wx",)),
@@ -295,7 +325,11 @@ def test_chunked_typing_cancel_after_chunk_2_stops_further_chunks() -> None:
                 cancel_event.set()
 
     text = "A" * 16 + "B" * 16 + "C" * 16 + "D" * 5
-    backend = FakeBackend(titles=["Untitled - Notepad"], on_call=on_call)
+    backend = FakeBackend(
+        titles=["Untitled - Notepad"],
+        processes=["notepad.exe"],
+        on_call=on_call,
+    )
     result = Executor(backend, cfg, cancel_event).execute(
         parse_action({"action": "type_text", "text": text})
     )
@@ -303,6 +337,7 @@ def test_chunked_typing_cancel_after_chunk_2_stops_further_chunks() -> None:
     assert result.steps_run == 1
     assert backend.calls == [
         ("foreground_title", ()),
+        ("foreground_process", ()),
         ("type_text", ("A" * 16,)),
         ("type_text", ("B" * 16,)),
     ]

@@ -41,3 +41,9 @@
 - **Why:** Keeps `ultron.win_backend` importable on Linux CI and prevents crashes when querying protected or inaccessible foreground windows.
 - **Choice:** Chunk `TypeText` into 16-character slices, checking `cancel_event` before each subsequent chunk.
 - **Why:** Allows mid-typing cancellation on long strings without waiting for the entire string to finish.
+
+## 2026-12-14 | T05 | Terminal typing guard and original-case YouTube query extraction
+- **Choice:** Check `foreground_process()` against `[executor].no_type_processes` inside `RequireAnyWindow`, after confirming a non-empty title.
+- **Why:** Prevents `type_text` from typing into active shell/terminal windows (`windowsterminal.exe`, `powershell.exe`, `pwsh.exe`, `cmd.exe`, `conhost.exe`).
+- **Choice:** Extract YouTube queries from the original input (after leading-filler removal and stripping one trailing `"."`), falling back to the normalized query when trailing fillers or formatting prevent an original-text match.
+- **Why:** Preserves punctuation and casing such as `"lofi & chill"` and `"AC/DC"` while maintaining support for trailing filler words like `"please"`.
