@@ -51,3 +51,10 @@
 - Implemented `AudioSource`, lazy `MicSource`, `PushToTalk` (`IDLE -> RECORDING -> IDLE`, min/max duration, Esc discard, async Windows `winsound.Beep`), `save_wav()`, and `python -m ultron.audio --record` CLI in `src/ultron/audio.py`.
 - Implemented non-suppressing `HotkeyListener` with key-repeat filtering and Esc cancel in `src/ultron/hotkeys.py`, plus unit tests in `tests/test_audio.py`, `tests/test_hotkeys.py`, and updated `tests/test_config.py`, `tests/test_router.py`, `tests/test_executor.py`, and `README.md` (`Status: T06`).
 - Addressed `CHANGES T06`: cleared `cancel_event` in `PushToTalk.press()`, decoupled `HotkeyListener` to enqueue `"press"`/`"release"`/`"cancel"` onto `queue.Queue`, added `PTTWorker` thread in `src/ultron/audio.py` (ignoring idle Esc in `--record`), and updated `tests/test_hotkeys.py` + `tests/test_audio.py`.
+
+## 2026-12-14 | T07 — Speech-to-text with Moonshine (CPU) (WIP before human install/download)
+- Created branch `task/T07-stt` from local `main` (`b9a7bb6`).
+- Implemented T06 extras: start beep plays before `MicSource.start()` in `src/ultron/audio.py`, `--record` prints `rms` and `clipped_pct`, and all CLIs (`router`, `executor`, `audio`, `stt`) catch `KeyboardInterrupt` cleanly (`"Stopped."`).
+- Added `[stt]` config (`engine`, `language`, `model_arch`, `models_dir`) in `config.toml` and `src/ultron/config.py`.
+- Implemented `STTEngine`, `TranscriptResult`, `STTError`, `MoonshineSTT`, and `--file` / `--listen` CLIs in `src/ultron/stt.py` plus fake-engine tests in `tests/test_stt.py` and updated `tests/test_config.py`, `tests/test_executor.py`, `tests/test_audio.py`, `tests/test_router.py`, and `README.md` (`Status: T07`).
+- Logged human-run `moonshine-voice` install and model download in `docs/SYSTEM_CHANGES.md` and recorded Moonshine vs Whisper choice in `docs/DECISIONS.md`.

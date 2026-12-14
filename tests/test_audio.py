@@ -8,7 +8,15 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from ultron.audio import MicSource, PTTState, PTTWorker, PushToTalk, main, save_wav
+from ultron.audio import (
+    MicSource,
+    PTTState,
+    PTTWorker,
+    PushToTalk,
+    compute_audio_stats,
+    main,
+    save_wav,
+)
 from ultron.config import AudioConfig
 
 
@@ -247,6 +255,59 @@ def test_mic_source_refuses_non_windows(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(sys, "platform", "linux")
     with pytest.raises(RuntimeError, match="only supported on Windows"):
         MicSource()
+
+
+def test_start_beep_plays_before_mic_starts() -> None:
+    expected = np.array([0, 1000, -1000], dtype=np.int16)
+    source = _FakeAudioSource(expected)
+    clock = _FakeClock()
+    timeline: list[str] = []
+
+    original_start = source.start
+    original_stop = source.stop
+
+    def tracked_start() -> None:
+        timeline.append("mic_start")
+        original_start()
+
+    def tracked_stop() -> NDArray[np.int16]:
+        timeline.append("mic_stop")
+        return original_stop()
+
+    source.start = tracked_start  # type: ignore[method-assign]
+    source.stop = tracked_stop  # type: ignore[method-assign]
+
+    ptt = PushToTalk(
+        source,
+        _audio_config(beep=True),
+        clock=clock,
+        beep_fn=lambda hz, _ms: timeline.append(f"beep_{hz}"),
+    )
+    assert ptt.press() is True
+    clock.advance(1.0)
+    assert ptt.release() is not None
+    assert timeline == ["beep_880", "mic_start", "mic_stop", "beep_660"]
+
+
+def test_compute_audio_stats_reports_rms_and_clipped_pct() -> None:
+    samples = np.array([0, 32767, -32768, 16384], dtype=np.int16)
+    stats = compute_audio_stats(samples, 16000)
+    assert stats["duration_s"] == pytest.approx(4 / 16000)
+    assert stats["peak"] == 32768
+    assert stats["clipped_pct"] == pytest.approx(50.0)
+    assert stats["rms"] > 0.5
+
+
+def test_cli_keyboard_interrupt_prints_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def raise_interrupt(_path: Path) -> object:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("ultron.audio.load_config", raise_interrupt)
+    assert main(["--record"]) == 130
+    assert capsys.readouterr().out.strip() == "Stopped."
 
 
 def test_cli_record_refuses_non_windows(

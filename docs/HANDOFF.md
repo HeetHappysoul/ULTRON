@@ -1,9 +1,9 @@
 # Handoff
 
-- **Current task:** T06 — Push-to-talk recording
-- **Branch:** `task/T06-push-to-talk`
-- **Done:** Addressed `CHANGES T06`: `PushToTalk.press()` clears `cancel_event`; `HotkeyListener` only enqueues `"press"`/`"release"`/`"cancel"` onto `queue.Queue`; added `PTTWorker` thread in `src/ultron/audio.py` (used in `--record` with `ignore_idle_cancel=True`); updated `tests/test_hotkeys.py`, `tests/test_audio.py`, and `docs/`; verified `ruff` + `pytest` pass and pushed `task/T06-push-to-talk`.
-- **Exact next step:** Human runs live mic/PTT checklist; merge `task/T06-push-to-talk` into `main` and push `main` upon `APPROVED T06`, or apply further fixes on `CHANGES T06: <notes>`.
-- **Waiting on:** Review / human live test (`APPROVED T06` or `CHANGES T06: ...`)
+- **Current task:** T07 — Speech-to-text with Moonshine (CPU)
+- **Branch:** `task/T07-stt`
+- **Done:** Implemented T06 extras (start beep before mic, `rms` + `clipped_pct`, `Ctrl+C` `"Stopped."`), `[stt]` config, `src/ultron/stt.py`, and unit tests (`tests/test_stt.py` + updates); updated `README.md` (`Status: T07`), `docs/DECISIONS.md`, and `docs/SYSTEM_CHANGES.md` (`run by human` entries).
+- **Exact next step:** Wait for human to run `moonshine-voice` install + model download in PowerShell and report installed version; then verify `moonshine_voice` API, pin version in `pyproject.toml`, run `--file` on `recordings/test.wav` (plus CPU/RAM/model size measurements), run `ruff` + `pytest`, commit, and push.
+- **Waiting on:** Human PowerShell execution of `moonshine-voice` install + model download (and `git push origin main` for T06)
 - **Open questions:** None
-- **Updated:** 2026-12-14 11:10 +05:30
+- **Updated:** 2026-12-14 11:32 +05:30

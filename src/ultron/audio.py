@@ -37,7 +37,7 @@ class AudioSource(Protocol):
     def stop(self) -> NDArray[np.int16]: ...
 
 
-def _play_beep_async(freq_hz: int, duration_ms: int) -> None:
+def _play_beep(freq_hz: int, duration_ms: int, *, wait: bool = False) -> None:
     if sys.platform != "win32":
         return
 
@@ -49,7 +49,10 @@ def _play_beep_async(freq_hz: int, duration_ms: int) -> None:
         except (RuntimeError, OSError):
             pass
 
-    threading.Thread(target=_beep, daemon=True).start()
+    thread = threading.Thread(target=_beep, daemon=True)
+    thread.start()
+    if wait:
+        thread.join()
 
 
 class MicSource:
@@ -119,7 +122,7 @@ class PushToTalk:
         config: AudioConfig | Config,
         clock: Callable[[], float] = time.monotonic,
         cancel_event: threading.Event | None = None,
-        beep_fn: Callable[[int, int], None] = _play_beep_async,
+        beep_fn: Callable[[int, int], None] | None = None,
     ) -> None:
         self._source = source
         self._config = config.audio if isinstance(config, Config) else config
@@ -136,20 +139,24 @@ class PushToTalk:
         with self._lock:
             return self._state
 
-    def _emit_beep(self, freq_hz: int) -> None:
-        if self._config.beep:
+    def _emit_beep(self, freq_hz: int, *, wait: bool = False) -> None:
+        if not self._config.beep:
+            return
+        if self._beep_fn is not None:
             self._beep_fn(freq_hz, _BEEP_DURATION_MS)
+        else:
+            _play_beep(freq_hz, _BEEP_DURATION_MS, wait=wait)
 
     def press(self) -> bool:
-        """Start recording if IDLE, clearing any prior cancel_event."""
+        """Start recording if IDLE, playing start beep before starting the mic."""
         with self._lock:
             if self._state is PTTState.RECORDING:
                 return False
             self.cancel_event.clear()
+            self._emit_beep(_START_BEEP_HZ, wait=True)
             self._source.start()
             self._started_at = self._clock()
             self._state = PTTState.RECORDING
-        self._emit_beep(_START_BEEP_HZ)
         return True
 
     def release(self) -> NDArray[np.int16] | None:
@@ -275,6 +282,36 @@ class PTTWorker:
         self.stop()
 
 
+def compute_audio_stats(
+    clip: NDArray[np.int16],
+    sample_rate: int,
+) -> dict[str, float | int]:
+    """Compute duration, peak, RMS, and clipped sample percentage for int16 PCM."""
+    duration_s = len(clip) / sample_rate if sample_rate > 0 else 0.0
+    if clip.size == 0:
+        return {
+            "duration_s": 0.0,
+            "peak": 0,
+            "peak_norm": 0.0,
+            "rms": 0.0,
+            "clipped_pct": 0.0,
+        }
+    samples_i32 = clip.astype(np.int32)
+    abs_samples = np.abs(samples_i32)
+    peak_i16 = int(np.max(abs_samples))
+    peak_norm = peak_i16 / 32768.0
+    norm = samples_i32.astype(np.float64) / 32768.0
+    rms = float(np.sqrt(np.mean(norm * norm)))
+    clipped_pct = 100.0 * float(np.sum(abs_samples >= 32767)) / float(clip.size)
+    return {
+        "duration_s": duration_s,
+        "peak": peak_i16,
+        "peak_norm": peak_norm,
+        "rms": rms,
+        "clipped_pct": clipped_pct,
+    }
+
+
 def save_wav(
     path: Path,
     audio: NDArray[np.int16],
@@ -363,44 +400,47 @@ def _record_once(config: Config, output_path: Path) -> int:
         sample_rate=config.audio.sample_rate,
         channels=config.audio.channels,
     )
-    duration_s = len(clip) / config.audio.sample_rate
-    peak_i16 = int(np.max(np.abs(clip.astype(np.int32)))) if clip.size else 0
-    peak_norm = peak_i16 / 32768.0
+    stats = compute_audio_stats(clip, config.audio.sample_rate)
     print(
-        f"Saved {output_path}: duration={duration_s:.2f}s, "
-        f"peak={peak_i16} ({peak_norm:.3f})"
+        f"Saved {output_path}: duration={stats['duration_s']:.2f}s, "
+        f"peak={stats['peak']} ({stats['peak_norm']:.3f}), "
+        f"rms={stats['rms']:.4f}, clipped_pct={stats['clipped_pct']:.2f}%"
     )
     return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for push-to-talk audio recording."""
-    parser = argparse.ArgumentParser(description="Ultron push-to-talk audio CLI.")
-    parser.add_argument(
-        "--record",
-        action="store_true",
-        help="Wait for one push-to-talk recording and save recordings/test.wav.",
-    )
-    parser.add_argument(
-        "--config",
-        type=Path,
-        default=Path("config.toml"),
-        help="Path to config.toml (default: config.toml).",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=Path("recordings/test.wav"),
-        help="Output WAV path (default: recordings/test.wav).",
-    )
-    args = parser.parse_args(argv)
+    try:
+        parser = argparse.ArgumentParser(description="Ultron push-to-talk audio CLI.")
+        parser.add_argument(
+            "--record",
+            action="store_true",
+            help="Wait for one push-to-talk recording and save recordings/test.wav.",
+        )
+        parser.add_argument(
+            "--config",
+            type=Path,
+            default=Path("config.toml"),
+            help="Path to config.toml (default: config.toml).",
+        )
+        parser.add_argument(
+            "--output",
+            type=Path,
+            default=Path("recordings/test.wav"),
+            help="Output WAV path (default: recordings/test.wav).",
+        )
+        args = parser.parse_args(argv)
 
-    if not args.record:
-        parser.print_help()
-        return 0
+        if not args.record:
+            parser.print_help()
+            return 0
 
-    cfg = load_config(args.config)
-    return _record_once(cfg, args.output)
+        cfg = load_config(args.config)
+        return _record_once(cfg, args.output)
+    except KeyboardInterrupt:
+        print("Stopped.", flush=True)
+        return 130
 
 
 if __name__ == "__main__":

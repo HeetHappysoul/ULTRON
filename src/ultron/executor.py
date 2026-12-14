@@ -304,6 +304,14 @@ def _serialize_plan(steps: Sequence[Step]) -> list[dict[str, object]]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint: dry-run by default, or live Windows execution with --live."""
+    try:
+        return _run_cli(argv)
+    except KeyboardInterrupt:
+        print("Stopped.", flush=True)
+        return 130
+
+
+def _run_cli(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Route a command and plan or execute it."
     )
@@ -404,13 +412,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         flush=True,
     )
     print("Click the target window now. Ctrl+C to abort.", flush=True)
-    try:
-        for remaining in range(5, 0, -1):
-            print(f"{remaining}...", flush=True)
-            time.sleep(1)
-    except KeyboardInterrupt:
-        print("\nAborted.", flush=True)
-        return 130
+    for remaining in range(5, 0, -1):
+        print(f"{remaining}...", flush=True)
+        time.sleep(1)
 
     exec_result = Executor(
         backend=WindowsBackend(),

@@ -81,3 +81,19 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** med
 - **Result:** Not run by agent; human-only live test (see Human live test checklist).
 - **Undo:** Press `Esc` or `Ctrl+C` (or wait for 30 s timeout); delete `recordings/test.wav` if present.
+
+## 2026-12-14 11:31 | T07 | Install moonshine-voice into .venv (run by human)
+- **Why:** Approved CPU STT dependency (`moonshine-voice`), run in user's own PowerShell because agent terminal is offline.
+- **Command:** `.venv\Scripts\python -m pip install --no-input moonshine-voice`
+- **Touches:** `.venv\` packages only.
+- **Risk:** low
+- **Result:** Pending — run by human (awaiting installed version report).
+- **Undo:** `.venv\Scripts\python -m pip uninstall -y moonshine-voice`
+
+## 2026-12-14 11:31 | T07 | Download Moonshine Small Streaming English model into models/ (run by human)
+- **Why:** Cache the English `small_streaming` model locally inside `models/` (`MOONSHINE_VOICE_CACHE`) for offline CPU transcription.
+- **Command:** `$env:MOONSHINE_VOICE_CACHE = "C:\Users\Heet Patel\Desktop\Ultron\models"; .venv\Scripts\python -m moonshine_voice.download --language en --model-arch 4`
+- **Touches:** `models\` directory inside `C:\Users\Heet Patel\Desktop\Ultron` (gitignored).
+- **Risk:** low
+- **Result:** Pending — run by human.
+- **Undo:** Delete downloaded model directory inside `models\` (only after `YES DELETE` approval).

@@ -14,6 +14,7 @@ from ultron.config import (
     AudioConfig,
     Config,
     ExecutorConfig,
+    STTConfig,
     TelemetryConfig,
     load_config,
 )
@@ -63,6 +64,12 @@ def _make_config(
             min_duration_s=0.3,
             max_duration_s=15.0,
             beep=True,
+        ),
+        stt=STTConfig(
+            engine="moonshine",
+            language="en",
+            model_arch="small_streaming",
+            models_dir="models",
         ),
         apps={
             "chrome": AppEntry(target="chrome", window_title="Google Chrome"),

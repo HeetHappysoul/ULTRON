@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import Any
 
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
-_EXPECTED_SECTIONS = frozenset({"app", "telemetry", "executor", "apps", "audio"})
+_EXPECTED_SECTIONS = frozenset({"app", "telemetry", "executor", "apps", "audio", "stt"})
 _EXPECTED_APP_KEYS = frozenset({"log_level"})
 _EXPECTED_TELEMETRY_KEYS = frozenset({"log_dir", "latency_file"})
 _EXPECTED_EXECUTOR_KEYS = frozenset(
@@ -30,6 +30,7 @@ _EXPECTED_AUDIO_KEYS = frozenset(
         "beep",
     }
 )
+_EXPECTED_STT_KEYS = frozenset({"engine", "language", "model_arch", "models_dir"})
 
 
 class ConfigError(Exception):
@@ -83,6 +84,16 @@ class AudioConfig:
 
 
 @dataclass(frozen=True)
+class STTConfig:
+    """Speech-to-text configuration."""
+
+    engine: str
+    language: str
+    model_arch: str
+    models_dir: str
+
+
+@dataclass(frozen=True)
 class Config:
     """Top-level Ultron configuration."""
 
@@ -90,6 +101,7 @@ class Config:
     telemetry: TelemetryConfig
     executor: ExecutorConfig
     audio: AudioConfig
+    stt: STTConfig
     apps: Mapping[str, AppEntry] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
@@ -235,6 +247,7 @@ def load_config(path: Path) -> Config:
     executor_table = _validate_table(raw, "executor", _EXPECTED_EXECUTOR_KEYS)
     apps_table = _validate_table(raw, "apps", None)
     audio_table = _validate_table(raw, "audio", _EXPECTED_AUDIO_KEYS)
+    stt_table = _validate_table(raw, "stt", _EXPECTED_STT_KEYS)
 
     log_level = _require_non_empty_str(app_table, "[app]", "log_level")
     if log_level not in _VALID_LOG_LEVELS:
@@ -280,10 +293,18 @@ def load_config(path: Path) -> Config:
         beep=_require_bool(audio_table, "[audio]", "beep"),
     )
 
+    stt_cfg = STTConfig(
+        engine=_require_non_empty_str(stt_table, "[stt]", "engine"),
+        language=_require_non_empty_str(stt_table, "[stt]", "language"),
+        model_arch=_require_non_empty_str(stt_table, "[stt]", "model_arch"),
+        models_dir=_require_non_empty_str(stt_table, "[stt]", "models_dir"),
+    )
+
     return Config(
         app=AppConfig(log_level=log_level),
         telemetry=TelemetryConfig(log_dir=log_dir, latency_file=latency_file),
         executor=executor_cfg,
         audio=audio_cfg,
+        stt=stt_cfg,
         apps=apps_cfg,
     )
