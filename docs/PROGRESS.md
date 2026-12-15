@@ -58,3 +58,5 @@
 - Added `[stt]` config (`engine`, `language`, `model_arch`, `models_dir`) in `config.toml` and `src/ultron/config.py`.
 - Implemented `STTEngine`, `TranscriptResult`, `STTError`, `MoonshineSTT`, and `--file` / `--listen` CLIs in `src/ultron/stt.py` plus fake-engine tests in `tests/test_stt.py` and updated `tests/test_config.py`, `tests/test_executor.py`, `tests/test_audio.py`, `tests/test_router.py`, and `README.md` (`Status: T07`).
 - Logged human-run `moonshine-voice` install and model download in `docs/SYSTEM_CHANGES.md` and recorded Moonshine vs Whisper choice in `docs/DECISIONS.md`.
+- Human rebuilt `.venv`, installed `moonshine-voice==0.1.6`, turned off Smart App Control, and downloaded the Small Streaming English model (`10` files, `144,131,404` bytes) into `models/`.
+- Verified `moonshine_voice==0.1.6` API (`ModelArch.SMALL_STREAMING`, `get_model_for_language`, `Transcriber`, `transcribe_without_streaming`), pinned `moonshine-voice==0.1.6` in `pyproject.toml`, updated `docs/SYSTEM_CHANGES.md`, ran `--file` on `recordings/test.wav` (`stt_ms=66.43`, `text=""`) and `beckett.wav` (`stt_ms=713.43`), and measured load/transcribe CPU & RAM.
