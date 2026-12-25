@@ -59,3 +59,7 @@
 - **Why:** Keeps global keyboard hook callbacks instantaneous on Windows so OS hook timeouts never drop key events.
 - **Choice:** Clear `cancel_event` at the start of `PushToTalk.press()` and configure `PTTWorker(..., ignore_idle_cancel=True)` in `--record`.
 - **Why:** Ensures `Esc` cancels only an active recording/command rather than permanently disabling subsequent push-to-talk presses, and ignores `Esc` when not recording in `--record`.
+
+## 2026-12-25 | docs | MIT licence
+- **Choice:** Release the project's own code under MIT.
+- **Why:** Short, permissive and widely understood. Dependencies are installed separately by pip and not copied into the repo. `pynput` is LGPLv3, so its own terms still apply if it is ever bundled into a packaged app.

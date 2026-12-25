@@ -82,7 +82,7 @@ Append-only log of machine-affecting commands (written before execution).
 - **Result:** Not run by agent; human-only live test (see Human live test checklist).
 - **Undo:** Press `Esc` or `Ctrl+C` (or wait for 30 s timeout); delete `recordings/test.wav` if present.
 
-## 2026-12-25 12:40 | docs | Test README setup in a throwaway clone
+## 2026-12-25 12:31 | docs | Test README setup in a throwaway clone
 - **Why:** Prove the README setup steps work from a clean clone.
 - **Command:** `py -3.11 -m venv .venv` then `.venv\Scripts\python -m pip install -e ".[dev]"`
 - **Touches:** `.venv\` inside a separate throwaway clone only.

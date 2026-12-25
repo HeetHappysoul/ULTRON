@@ -51,3 +51,9 @@
 - Implemented `AudioSource`, lazy `MicSource`, `PushToTalk` (`IDLE -> RECORDING -> IDLE`, min/max duration, Esc discard, async Windows `winsound.Beep`), `save_wav()`, and `python -m ultron.audio --record` CLI in `src/ultron/audio.py`.
 - Implemented non-suppressing `HotkeyListener` with key-repeat filtering and Esc cancel in `src/ultron/hotkeys.py`, plus unit tests in `tests/test_audio.py`, `tests/test_hotkeys.py`, and updated `tests/test_config.py`, `tests/test_router.py`, `tests/test_executor.py`, and `README.md` (`Status: T06`).
 - Addressed `CHANGES T06`: cleared `cancel_event` in `PushToTalk.press()`, decoupled `HotkeyListener` to enqueue `"press"`/`"release"`/`"cancel"` onto `queue.Queue`, added `PTTWorker` thread in `src/ultron/audio.py` (ignoring idle Esc in `--record`), and updated `tests/test_hotkeys.py` + `tests/test_audio.py`.
+
+## 2026-12-25 | docs — README and licence
+- Created branch `task/docs-readme-licence` from `main` (`b9a7bb6`). No code changed.
+- Rewrote `README.md` (what works, limits, setup, decisions, AI workflow) and added an MIT `LICENSE`.
+- Followed the README setup steps in a clean clone on Windows 11 with Python 3.11: `ruff check .` passed, `pytest` gave 216 passed, and the dry-run commands printed the output shown in the README. `--live` and `--record` were not run.
+- Not merged: waiting for the human's approval, as `AGENTS.md` requires.

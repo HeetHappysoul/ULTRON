@@ -1,9 +1,9 @@
 # Handoff
 
-- **Current task:** T06 — Push-to-talk recording
-- **Branch:** `task/T06-push-to-talk`
-- **Done:** Addressed `CHANGES T06`: `PushToTalk.press()` clears `cancel_event`; `HotkeyListener` only enqueues `"press"`/`"release"`/`"cancel"` onto `queue.Queue`; added `PTTWorker` thread in `src/ultron/audio.py` (used in `--record` with `ignore_idle_cancel=True`); updated `tests/test_hotkeys.py`, `tests/test_audio.py`, and `docs/`; verified `ruff` + `pytest` pass and pushed `task/T06-push-to-talk`.
-- **Exact next step:** Human runs live mic/PTT checklist; merge `task/T06-push-to-talk` into `main` and push `main` upon `APPROVED T06`, or apply further fixes on `CHANGES T06: <notes>`.
-- **Waiting on:** Review / human live test (`APPROVED T06` or `CHANGES T06: ...`)
-- **Open questions:** None
-- **Updated:** 2026-12-14 11:10 +05:30
+- **Current task:** docs — README and MIT licence
+- **Branch:** `task/docs-readme-licence` (from `main` at `b9a7bb6`)
+- **Done:** README rewritten, `LICENSE` added, setup steps tested in a clean clone. No code changed.
+- **Exact next step:** Human reviews the README; merge into `main` upon `APPROVED docs-readme-licence`.
+- **Waiting on:** That approval. Separately, T07 (`task/T07-stt`) waits for the human's live microphone test and `APPROVED T07`.
+- **Open questions:** `README.md` and the `docs/` files also change on `task/T07-stt`, so expect merge conflicts there. Keep both logs and update the README status when T07 merges.
+- **Updated:** 2026-12-25 12:35 +05:30
