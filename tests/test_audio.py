@@ -36,6 +36,13 @@ class _FakeAudioSource:
         self.events.append("stop")
         return self._clip
 
+    def wait_ready(self, _timeout: float) -> bool:
+        self.events.append("ready")
+        return True
+
+    def discard(self) -> None:
+        self.events.append("discard")
+
 
 class _FakeClock:
     def __init__(self) -> None:
@@ -194,7 +201,7 @@ def test_ptt_worker_processes_events_in_order() -> None:
         events.put("release")
         events.join()
 
-    assert source.events == ["start", "stop", "start", "stop"]
+    assert source.events == ["start", "ready", "stop", "start", "ready", "stop"]
     assert cancels == ["cancelled"]
     assert len(clips) == 1
     assert np.array_equal(clips[0], expected)
@@ -257,36 +264,25 @@ def test_mic_source_refuses_non_windows(monkeypatch: pytest.MonkeyPatch) -> None
         MicSource()
 
 
-def test_start_beep_plays_before_mic_starts() -> None:
-    expected = np.array([0, 1000, -1000], dtype=np.int16)
-    source = _FakeAudioSource(expected)
+def test_beep_means_the_mic_is_already_on_and_is_cut_out() -> None:
+    source = _FakeAudioSource(np.array([0, 1000, -1000], dtype=np.int16))
     clock = _FakeClock()
-    timeline: list[str] = []
-
-    original_start = source.start
-    original_stop = source.stop
-
-    def tracked_start() -> None:
-        timeline.append("mic_start")
-        original_start()
-
-    def tracked_stop() -> NDArray[np.int16]:
-        timeline.append("mic_stop")
-        return original_stop()
-
-    source.start = tracked_start  # type: ignore[method-assign]
-    source.stop = tracked_stop  # type: ignore[method-assign]
-
     ptt = PushToTalk(
         source,
         _audio_config(beep=True),
         clock=clock,
-        beep_fn=lambda hz, _ms: timeline.append(f"beep_{hz}"),
+        beep_fn=lambda hz, _ms: source.events.append(f"beep_{hz}"),
     )
     assert ptt.press() is True
     clock.advance(1.0)
     assert ptt.release() is not None
-    assert timeline == ["beep_880", "mic_start", "mic_stop", "beep_660"]
+    assert source.events == ["start", "ready", "beep_880", "discard", "stop", "beep_660"]
+
+
+def test_without_a_beep_nothing_is_thrown_away() -> None:
+    source = _FakeAudioSource(np.array([1], dtype=np.int16))
+    PushToTalk(source, _audio_config(), clock=_FakeClock()).press()
+    assert source.events == ["start", "ready"]
 
 
 def test_compute_audio_stats_reports_rms_and_clipped_pct() -> None:
@@ -335,6 +331,11 @@ def test_ptt_worker_survives_a_microphone_error() -> None:
 
         def stop(self) -> np.ndarray:
             return np.ones(16000, dtype=np.int16)
+
+        def wait_ready(self, _timeout: float) -> bool:
+            return True
+
+        def discard(self) -> None: ...
 
     now = [0.0]
     events: queue.Queue[str | None] = queue.Queue()

@@ -153,3 +153,21 @@
 ## 2026-12-26 | T11 | Never do half of a sentence
 - **Choice:** Sentences with "and" or "then" are only accepted when every part is understood.
 - **Why:** In blind test 3, a question about the date and the battery was answered with only the battery, without saying so.
+
+## 2026-12-26 | T12 | Beep when the microphone is on, not before
+- **Choice:** Open the microphone, wait until sound arrives, beep, then drop everything recorded up to the end of the beep. This replaces the T07 order (beep first, then open).
+- **Why:** The first live test showed the flaw. The beep told people to speak while the microphone was still opening.
+- **Trade-off:** The beep comes slightly later after the key press.
+
+## 2026-12-26 | T12 | F8 as the talk key
+- **Choice:** `f8` instead of `ctrl_r`. A misspelled key in the config is now an error at start-up.
+- **Why:** The human already uses Right Ctrl for another voice app, so one press started both. Alt opens menus, Caps Lock switches capitals, and holding Shift triggers a Windows prompt.
+- **Trade-off:** F8 still reaches the app in front. In VS Code it jumps to the next problem.
+
+## 2026-12-26 | T12 | Log how a recording sounded, never the sound
+- **Choice:** Add microphone opening time, length and loudness to the timing log, and point out very quiet recordings.
+- **Why:** In the first live test, commands felt slow and were misheard, but the log could only show that transcription was fast.
+
+## 2026-12-26 | T12 | No hints for every installed app (tried and removed)
+- **Choice:** Give the speech model only the names in `config.toml`.
+- **Why:** Adding short names of all installed apps got "Paint" right 7 of 12 times instead of 5 in heavy hiss, but four older voice sets got worse in clean audio. Typing into boxes fell from 30 to 27 of 32.

@@ -15,7 +15,7 @@ from fakes import FakeBackend
 from ultron import app
 from ultron.app import Session
 from ultron.assistant import Assistant
-from ultron.config import load_config
+from ultron.config import ConfigError, load_config
 from ultron.executor import Executor
 from ultron.speech import SapiSpeaker
 from ultron.stt import TranscriptResult
@@ -337,6 +337,11 @@ class FakeMic:
     def stop(self) -> np.ndarray:
         return np.ones(16000, dtype=np.int16)
 
+    def wait_ready(self, _timeout: float) -> bool:
+        return True
+
+    def discard(self) -> None: ...
+
 
 def _loop_config() -> object:
     audio = replace(CONFIG.audio, beep=False, min_duration_s=0.001)
@@ -410,3 +415,19 @@ def test_hands_free_loop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
         "You:    Ultron, goodbye",
     ]
     assert speaker.said == ["Goodbye."]
+
+
+def test_quiet_recordings_are_pointed_out(tmp_path: Path) -> None:
+    session, _speaker, shown = _session(World(), "", tmp_path)
+    session.on_clip(np.zeros(16000, dtype=np.int16), mic_ms=120.0)
+    assert "very quiet" in shown[-1]
+    record = json.loads((tmp_path / "latency.jsonl").read_text(encoding="utf-8"))
+    assert (record["mic_ms"], record["audio_s"], record["level"]) == (120.0, 1.0, 0.0)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs the Windows key list")
+def test_a_misspelled_talk_key_is_an_error(tmp_path: Path) -> None:
+    session, _speaker, _shown = _session(World(), "", tmp_path)
+    config = replace(CONFIG, audio=replace(CONFIG.audio, ptt_key="f88"))
+    with pytest.raises(ConfigError, match="f88"):
+        app.run_push_to_talk(session, config, threading.Event())

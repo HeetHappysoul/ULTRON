@@ -97,11 +97,12 @@ def run_voice(job: tuple[str, bool, list[dict], str | None, bool, bool]) -> list
     from ultron.understand import Understander
 
     config = load_config(ROOT / "config.toml")
+    catalog = load_catalog()
     terms = key_terms(config) if hints else ()
     stt = MoonshineSTT(config.stt, models_root=ROOT, key_terms=terms)
     stt.load()
     understander = Understander.from_config(
-        config, load_catalog(), load_meaning(config) if use_meaning else None
+        config, catalog, load_meaning(config) if use_meaning else None
     )
     old = old_router(ref) if ref else None
     rows = []

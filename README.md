@@ -60,7 +60,7 @@ flowchart LR
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b task/T11-meaning-match https://github.com/HeetHappysoul/ULTRON.git
+git clone -b task/T12-live-fixes https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
@@ -71,7 +71,7 @@ Start in practice mode. The first voice run downloads the speech model (about 13
 ```powershell
 .venv\Scripts\python -m ultron --get-model   # optional: 200 MB, understands more wordings
 .venv\Scripts\python -m ultron --text        # type commands, no microphone
-.venv\Scripts\python -m ultron               # hold Right Ctrl and speak
+.venv\Scripts\python -m ultron               # hold F8, wait for the beep, speak
 ```
 
 When you trust it, let it act:
@@ -81,7 +81,7 @@ When you trust it, let it act:
 .venv\Scripts\python -m ultron --live --hands-free   # say "Ultron, ..." instead of holding a key
 ```
 
-Esc stops the current action or speech. Ctrl+C quits. Ultron can open and close any app in your Start menu by name. Add your own websites in `config.toml`.
+Esc stops the current action or speech. Ctrl+C quits. To use another talk key, change `ptt_key` in `config.toml`. Ultron can open and close any app in your Start menu by name. Add your own websites in `config.toml`.
 
 ### Things to say
 
@@ -139,7 +139,7 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - Loading the full list of installed apps did not change any earlier score.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 534 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. Moving the cursor and pressing keys in a real app was not.
+**Unit tests:** 542 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. Moving the cursor and pressing keys in a real app was not.
 
 Run it yourself:
 

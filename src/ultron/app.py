@@ -18,17 +18,18 @@ from ultron.assistant import Assistant, Reply, key_terms
 from ultron.audio import MicSource, PTTWorker, PushToTalk
 from ultron.config import Config, ConfigError, load_config
 from ultron.executor import Executor, OSBackend, _DryRunOnlyBackend
-from ultron.hotkeys import HotkeyListener
+from ultron.hotkeys import HotkeyListener, is_known_key
 from ultron.meaning import MeaningMatcher, cache_path, download_model, load_embedder
 from ultron.speech import SapiSpeaker, SilentSpeaker, Speaker
 from ultron.stt import MoonshineSTT, STTEngine, STTError
 from ultron.telemetry import LatencyLogger, LatencyTracker
 from ultron.understand import meaning_phrases
-from ultron.wake import MicStream, Segmenter
+from ultron.wake import MicStream, Segmenter, loudness
 from ultron.win_backend import WindowsBackend
 
 _POLL_S = 0.05
 _ECHO_TAIL_S = 0.3
+_QUIET_LEVEL = 0.006  # Below this, a recording is close to silence.
 
 
 class Session:
@@ -56,7 +57,7 @@ class Session:
         self.ended = False
 
     def on_clip(
-        self, clip: NDArray[np.int16], *, ambient: bool = False
+        self, clip: NDArray[np.int16], *, ambient: bool = False, mic_ms: float = 0.0
     ) -> Reply | None:
         """Transcribe one recording, act on it and reply."""
         if self._stt is None:
@@ -74,10 +75,16 @@ class Session:
             return None  # Not for Ultron: not shown, not logged.
         record = tracker.finish()
         record["status"] = reply.status  # Timings only. Never the words spoken.
+        level = loudness(clip)
+        record["mic_ms"] = round(mic_ms, 1)
+        record["audio_s"] = round(len(clip) / 16000, 2)
+        record["level"] = round(level, 4)
         if self._latency is not None:
             self._latency.log(record)
         self._out(f"You:    {heard or '(nothing)'}")
         self._deliver(reply, f"  [{record['total_ms']:.0f} ms]")
+        if level < _QUIET_LEVEL and not ambient:
+            self._out("        (That recording was very quiet. Is the right mic on?)")
         return reply
 
     def on_text(self, text: str) -> Reply:
@@ -109,6 +116,8 @@ class Session:
 
 def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) -> None:
     """Hold the key, speak, let go. Esc stops speech, typing and recording."""
+    if not is_known_key(config.audio.ptt_key):
+        raise ConfigError(f"[audio].ptt_key is not a key: {config.audio.ptt_key!r}")
     clips: queue.Queue[NDArray[np.int16]] = queue.Queue()
     events: queue.Queue[str | None] = queue.Queue()
 
@@ -129,7 +138,8 @@ def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) 
         on_press=_on_press,
         on_error=lambda exc: print(f"Microphone problem: {exc}", file=sys.stderr),
     )
-    print(f"Ready. Hold {config.audio.ptt_key} and speak. Esc stops, Ctrl+C quits.")
+    key = config.audio.ptt_key.upper()
+    print(f"Ready. Hold {key}, wait for the beep, then speak. Esc stops, Ctrl+C quits.")
     with worker, HotkeyListener(config.audio.ptt_key, events, cancel):
         while not session.ended:
             if cancel.is_set():
@@ -143,7 +153,7 @@ def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) 
                 pass
             else:
                 if not cancel.is_set():
-                    session.on_clip(clip)
+                    session.on_clip(clip, mic_ms=ptt.mic_ms)
             session.tick()
 
 

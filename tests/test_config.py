@@ -149,7 +149,7 @@ def test_load_repo_root_config() -> None:
     assert cfg.audio == AudioConfig(
         sample_rate=16000,
         channels=1,
-        ptt_key="ctrl_r",
+        ptt_key="f8",
         min_duration_s=0.3,
         max_duration_s=15.0,
         beep=True,

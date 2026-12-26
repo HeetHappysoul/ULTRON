@@ -239,3 +239,17 @@ def test_word_hints_are_sent_and_optional(tmp_path: Path) -> None:
         )
         stt.load()
         assert fake.terms == expected
+
+
+@pytest.mark.parametrize(
+    ("heard", "clean"),
+    [
+        ("you What time is it?", "What time is it?"),
+        ("you Open. Been.", "Open. Been."),
+        ("you tube", "you tube"),
+        ("You can close it", "You can close it"),
+        ("you I think", "you I think"),
+    ],
+)
+def test_stray_you_is_removed_only_before_a_new_sentence(heard: str, clean: str) -> None:
+    assert clean_transcript(heard) == clean

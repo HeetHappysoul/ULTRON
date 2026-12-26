@@ -101,7 +101,11 @@ def display_name(name: str) -> str:
 
 
 def key_terms(config: Config) -> list[str]:
-    """Names the speech model should expect to hear."""
+    """Names the speech model should expect to hear.
+
+    Only the names in config.toml. Adding every installed app was tried and made other
+    sentences worse.
+    """
     return ["Ultron", *(display_name(name) for name in (*config.apps, *config.sites))]
 
 

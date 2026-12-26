@@ -98,3 +98,10 @@
 - Fixed after that test: "hide everything and show me the desktop" ran twice, half-answered questions, commands followed by a reason, "mute, no", and "write down ...".
 - `ruff check .` clean and `pytest` 534 passed.
 - Not run by the agent: microphone, speaker and `--live`.
+
+## 2026-12-26 | T12 — Fixes from the first live test
+- Created branch `task/T12-live-fixes` from `task/T11-meaning-match`.
+- Live, by the human: "what time is it" and "open Notepad" were heard and answered in practice mode (about 0.1 s). In live mode, "open Paint" was misheard three times. The talk key was shared with another voice app.
+- Changed: talk key F8, beep after the microphone is ready, stray "you" removed, more in the timing log.
+- Tried and removed: hints for all installed app names. They made older voice scores worse.
+- `ruff check .` clean and `pytest` 542 passed.

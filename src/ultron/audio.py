@@ -20,6 +20,7 @@ _STOP_BEEP_HZ = 660
 _BEEP_DURATION_MS = 80
 _RECORD_TIMEOUT_S = 30.0
 _POLL_SLEEP_S = 0.02
+_MIC_READY_S = 1.0
 
 
 class PTTState(StrEnum):
@@ -35,6 +36,10 @@ class AudioSource(Protocol):
     def start(self) -> None: ...
 
     def stop(self) -> NDArray[np.int16]: ...
+
+    def wait_ready(self, timeout: float) -> bool: ...
+
+    def discard(self) -> None: ...
 
 
 def _play_beep(freq_hz: int, duration_ms: int, *, wait: bool = False) -> None:
@@ -69,6 +74,7 @@ class MicSource:
         self._lock = threading.Lock()
         self._frames: list[NDArray[np.int16]] = []
         self._stream: Any = None
+        self._ready = threading.Event()
 
     def _callback(
         self,
@@ -80,11 +86,22 @@ class MicSource:
         chunk = np.asarray(indata, dtype=np.int16).reshape(-1).copy()
         with self._lock:
             self._frames.append(chunk)
+        self._ready.set()
+
+    def wait_ready(self, timeout: float) -> bool:
+        """Wait until sound is really arriving, not just until the mic was asked for."""
+        return self._ready.wait(timeout)
+
+    def discard(self) -> None:
+        """Forget what was recorded so far, such as Ultron's own beep."""
+        with self._lock:
+            self._frames.clear()
 
     def start(self) -> None:
         """Open and start the sounddevice InputStream."""
         if self._stream is not None:
             return
+        self._ready.clear()
         with self._lock:
             self._frames.clear()
         stream = self._sd.InputStream(
@@ -132,6 +149,7 @@ class PushToTalk:
         self._lock = threading.Lock()
         self._state = PTTState.IDLE
         self._started_at: float | None = None
+        self.mic_ms = 0.0  # How long the microphone took to open last time.
 
     @property
     def state(self) -> PTTState:
@@ -148,13 +166,22 @@ class PushToTalk:
             _play_beep(freq_hz, _BEEP_DURATION_MS, wait=wait)
 
     def press(self) -> bool:
-        """Start recording if IDLE, playing start beep before starting the mic."""
+        """Start recording if IDLE. The beep means the microphone is already on.
+
+        Beeping first told people to speak while the mic was still opening, which cost
+        the start of the sentence. The beep itself is cut from the recording.
+        """
         with self._lock:
             if self._state is PTTState.RECORDING:
                 return False
             self.cancel_event.clear()
-            self._emit_beep(_START_BEEP_HZ, wait=True)
+            asked_at = self._clock()
             self._source.start()
+            self._source.wait_ready(_MIC_READY_S)
+            self.mic_ms = (self._clock() - asked_at) * 1000
+            if self._config.beep:
+                self._emit_beep(_START_BEEP_HZ, wait=True)
+                self._source.discard()
             self._started_at = self._clock()
             self._state = PTTState.RECORDING
         return True

@@ -29,7 +29,7 @@ google = "https://www.google.com"
 [audio]
 sample_rate = 16000
 channels = 1
-ptt_key = "ctrl_r"
+ptt_key = "f8"
 min_duration_s = 0.3
 max_duration_s = 15.0
 beep = true

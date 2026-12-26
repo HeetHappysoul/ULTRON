@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -25,6 +26,7 @@ _TARGET_SAMPLE_RATE = 16000
 _WARMUP_SAMPLES = _TARGET_SAMPLE_RATE // 2  # 0.5 s of silence at 16 kHz
 _LISTEN_TIMEOUT_S = 30.0
 _POLL_SLEEP_S = 0.02
+_STRAY_YOU_RE = re.compile(r"^you\s+(?=[A-Z][a-z])")
 
 
 class STTError(Exception):
@@ -57,8 +59,12 @@ def int16_to_float32(audio: NDArray[np.int16]) -> NDArray[np.float32]:
 
 
 def clean_transcript(text: str) -> str:
-    """Strip surrounding whitespace and turn punctuation-only strings into ''."""
-    stripped = text.strip()
+    """Strip surrounding whitespace and turn punctuation-only strings into ''.
+
+    The model sometimes hears a stray "you" in the silence before a sentence, as in
+    "you What time is it?". The capital letter after it shows where speech began.
+    """
+    stripped = _STRAY_YOU_RE.sub("", text.strip())
     if not stripped:
         return ""
     if all(unicodedata.category(ch).startswith("P") or ch.isspace() for ch in stripped):

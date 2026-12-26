@@ -15,6 +15,16 @@ def _key_name(key: Any) -> str | None:
     return None
 
 
+def is_known_key(name: str) -> bool:
+    """Check a talk key from the config. A typo would otherwise just never react."""
+    key = name.strip().lower()
+    try:
+        from pynput import keyboard
+    except ImportError:
+        return True  # Not on Windows: nothing to listen to anyway.
+    return len(key) == 1 or hasattr(keyboard.Key, key)
+
+
 class HotkeyListener:
     """Non-suppressing global hotkey listener enqueueing press/release/cancel events."""
 
