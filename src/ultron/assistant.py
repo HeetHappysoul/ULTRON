@@ -86,6 +86,11 @@ def display_name(name: str) -> str:
     return _DISPLAY_NAMES.get(name, name.title())
 
 
+def key_terms(config: Config) -> list[str]:
+    """Names the speech model should expect to hear."""
+    return ["Ultron", *(display_name(name) for name in (*config.apps, *config.sites))]
+
+
 def describe(action: Action) -> str:
     """Describe an action so it fits after "I would" or "Should I"."""
     args = action.args

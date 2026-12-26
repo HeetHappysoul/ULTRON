@@ -34,6 +34,8 @@ _PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
             "increase volume",
             "raise volume",
             "turn it up",
+            "too quiet",
+            "its too quiet",
             "louder",
             "make it louder",
             "sound up",
@@ -51,6 +53,8 @@ _PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
             "lower volume",
             "reduce volume",
             "turn it down",
+            "too loud",
+            "its too loud",
             "quieter",
             "make it quieter",
             "sound down",
@@ -120,8 +124,14 @@ _PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
             "previous video",
         ),
     ),
-    ({"action": "scroll", "direction": "down"}, ("scroll down", "page down")),
-    ({"action": "scroll", "direction": "up"}, ("scroll up", "page up")),
+    (
+        {"action": "scroll", "direction": "down"},
+        ("scroll down", "scroll further down", "page down"),
+    ),
+    (
+        {"action": "scroll", "direction": "up"},
+        ("scroll up", "scroll back up", "page up"),
+    ),
     (
         {"action": "window", "command": "minimize"},
         ("minimize", "minimise", "minimize window", "minimise window"),
@@ -135,6 +145,9 @@ _PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
             "maximise window",
             "make window bigger",
             "full size window",
+            "full screen",
+            "make window full screen",
+            "go full screen",
         ),
     ),
     (
@@ -148,6 +161,9 @@ _PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
             "switch windows",
             "switch app",
             "switch apps",
+            "switch to other window",
+            "go to other window",
+            "other window",
             "next window",
             "previous window",
             "go to previous window",
@@ -351,6 +367,24 @@ _TAKEN_BACK = (
     " dont do that",
 )
 _OPEN_RE = re.compile(r"^(open up|open|launch|start|run|go to|visit) (.+)$")
+# Looser wordings count only when an exact known name follows: "I need the calculator"
+# opens it, "I need the keys" does nothing.
+_LOOSE_OPEN_RE = re.compile(
+    r"^(?:fire up|pull up|bring up|boot up|load|load up|show me|show|get me|give me|"
+    r"take me to|go on to|switch to|i need|i want|i want to open|i need to open|"
+    r"lets open|lets go to|head to) (.+)$"
+)
+_REASON_RE = re.compile(r" (?:because|cause|so that|so i|i want|i need|i have) .+$")
+# Politeness and small talk around a command, removed before matching.
+_LEAD_RE = re.compile(
+    r"^(?:kindly|sorry|so|well|alright|just|hi|hello|quickly|bhai|yaar|"
+    r"i want you to|i need you to|i would like you to|id like you to|will you|"
+    r"can you|could you|would you|please) "
+)
+_TAIL_RE = re.compile(
+    r" (?:for me|thanks|thank you|yaar|yar|na|bhai|ji|once|quickly|a bit|a little|"
+    r"a little bit|real quick|right now|now|please|will you|would you|can you)$"
+)
 _NAME_TRIM_RE = re.compile(
     r"^(?:(?:the|my|a) )?(.+?)(?: (?:app|application|website|site|page|com|dot com))?$"
 )
@@ -359,20 +393,20 @@ _JOIN_RE = re.compile(
 )
 _TIMER_RES = (
     re.compile(
-        r"^(?:(?:set|start|create|make) )?(?:me )?(?:a |an |another |the )?"
+        r"^(?:(?:set|start|create|make|put|give|get|run) )?(?:me )?(?:a |an |another |the )?"
         r"timer (?:for |of )?(?P<time>.+)$"
     ),
     re.compile(
-        r"^(?:(?:set|start|create|make) )(?:me )?(?:a |an |another )?(?P<time>.+) timer$"
+        r"^(?:set|start|create|make|put|give|get|run) (?:me )?(?:a |an |another )?(?P<time>.+) timer$"
     ),
     re.compile(r"^(?P<time>.+) timer$"),
-    re.compile(r"^remind me in (?P<time>.+?) to (?P<label>.+)$"),
-    re.compile(r"^remind me to (?P<label>.+) in (?P<time>.+)$"),
-    re.compile(r"^remind me in (?P<time>.+)$"),
-    re.compile(r"^wake me(?: up)? in (?P<time>.+)$"),
+    re.compile(r"^remind me (?:in|after) (?P<time>.+?) to (?P<label>.+)$"),
+    re.compile(r"^remind me to (?P<label>.+) (?:in|after) (?P<time>.+)$"),
+    re.compile(r"^remind me (?:in|after) (?P<time>.+)$"),
+    re.compile(r"^wake me(?: up)? (?:in|after) (?P<time>.+)$"),
 )
 _TIMER_START_RE = re.compile(
-    r"^(?:(?:set|start|create|make) (?:me )?(?:a |an |another |the )?timer|remind me)\b"
+    r"^(?:(?:set|start|create|make|put) (?:me )?(?:a |an |another |the )?timer|remind me)\b"
 )
 _SEARCH_RES = (
     (r"search\s+(?:for\s+)?(?P<q>.+?)\s+on\s+youtube", "search_youtube"),
@@ -428,6 +462,15 @@ class Understanding:
     actions: tuple[Action, ...] = ()
     rule: str = ""
     name: str = ""
+
+
+def _tidy(norm: str) -> str:
+    """Remove politeness from both ends: "kindly open chrome for me" -> "open chrome"."""
+    while True:
+        shorter = _TAIL_RE.sub("", _LEAD_RE.sub("", norm))
+        if shorter == norm:
+            return norm
+        norm = shorter
 
 
 def _canon(norm: str) -> str:
@@ -517,7 +560,8 @@ class Understander:
         return result
 
     def _exact(self, text: str, norm: str) -> Understanding | None:
-        phrase = _canon(norm)
+        tidy = _tidy(norm)
+        phrase = _canon(tidy)
         action = self._phrases.get(phrase)
         if action is not None:
             return Understanding("ok", (action,), phrase)
@@ -527,7 +571,7 @@ class Understander:
             return self._from_router(routed.action, routed.matched_rule or "")
 
         for finder in (self._search, self._timer, self._open):
-            found = finder(text, norm)
+            found = finder(text, tidy)
             if found is not None:
                 return found
         return None
@@ -567,10 +611,15 @@ class Understander:
 
     def _open(self, _text: str, norm: str) -> Understanding | None:
         match = _OPEN_RE.match(norm)
-        if not match:
-            return None
+        wanted = match[2] if match else None
+        if wanted is None:
+            loose = _LOOSE_OPEN_RE.match(norm)
+            if not loose:
+                return None
+            wanted = loose[1]
+        wanted = _REASON_RE.sub("", wanted)
         actions: list[Action] = []
-        for name in match[2].split(" and "):
+        for name in wanted.split(" and "):
             action = self._names.get(_trim_name(name))
             if action is None:
                 return None
@@ -597,7 +646,7 @@ class Understander:
                     return part
             actions = left.actions + right.actions
             if len(actions) > _MAX_STEPS:
-                return None
+                return Understanding("unknown", rule="too many steps")
             status = "ask" if "ask" in (left.status, right.status) else "ok"
             return Understanding(status, actions, f"{left.rule} + {right.rule}")
         return None
@@ -617,6 +666,7 @@ class Understander:
         """Find a near match for a misheard phrase, or None if nothing is near."""
         if _NEVER_GUESS & set(norm.split()):
             return None
+        norm = _tidy(norm)
         phrase = _canon(norm)
         opening = _OPEN_RE.match(norm)
         if opening:
@@ -624,7 +674,17 @@ class Understander:
             named = self._best(_trim_name(opening[2]), self._names)
             if named is not None:
                 return named
-        return self._best(phrase, self._phrases)
+        return self._best(phrase, self._phrases) or self._at_the_end(phrase)
+
+    def _at_the_end(self, phrase: str) -> Understanding | None:
+        """Catch "it's too loud, turn it down". Always asks: it could be just talk."""
+        words = phrase.split()
+        for start in range(1, len(words) - 1):
+            ending = " ".join(words[start:])
+            action = self._phrases.get(ending)
+            if action is not None:
+                return Understanding("ask", (action,), f"ends with: {ending}")
+        return None
 
     @staticmethod
     def _best(phrase: str, choices: Mapping[str, Action]) -> Understanding | None:
@@ -646,6 +706,7 @@ class Understander:
 
     def _explain(self, norm: str) -> Understanding:
         """Say why nothing matched, when the reason is clear."""
+        norm = _tidy(norm)
         if _TIMER_START_RE.match(norm):
             return Understanding("unclear_time", rule="timer <time>")
         opening = _OPEN_RE.match(norm)

@@ -108,10 +108,12 @@ class MoonshineSTT:
         config: STTConfig | Config,
         models_root: Path | None = None,
         transcriber_factory: Callable[[STTConfig, Path], Any] | None = None,
+        key_terms: Sequence[str] = (),
     ) -> None:
         self._config = config.stt if isinstance(config, Config) else config
         self._models_root = models_root
         self._factory = transcriber_factory or _create_moonshine_transcriber
+        self._key_terms = tuple(key_terms)
         self._transcriber: Any = None
 
     def load(self) -> None:
@@ -131,6 +133,11 @@ class MoonshineSTT:
             models_dir.mkdir(parents=True, exist_ok=True)
             os.environ["MOONSHINE_VOICE_CACHE"] = str(models_dir)
             transcriber = self._factory(self._config, models_dir)
+            if self._key_terms:
+                try:
+                    transcriber.set_keyterms(list(self._key_terms))
+                except Exception as exc:  # noqa: BLE001 - hints are optional
+                    print(f"Word hints are off: {exc}", file=sys.stderr)
             silence = np.zeros(_WARMUP_SAMPLES, dtype=np.float32)
             transcriber.transcribe_without_streaming(silence, _TARGET_SAMPLE_RATE)
         except STTError:

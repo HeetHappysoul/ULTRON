@@ -14,9 +14,24 @@ def test_action_type_exact_members() -> None:
         "close_tab",
         "type_text",
         "search_youtube",
+        "web_search",
+        "open_site",
+        "volume",
+        "media",
+        "scroll",
+        "window",
+        "edit",
+        "screenshot",
+        "lock_pc",
+        "tell",
+        "set_timer",
+        "cancel_timer",
+        "help",
+        "repeat",
+        "exit",
         "none",
     ]
-    assert len(ActionType) == 6
+    assert len(ActionType) == 21
 
 
 @pytest.mark.parametrize(
@@ -192,3 +207,21 @@ def test_parse_action_rejects_oversized_and_deeply_nested_json(
     fallback = safe_parse(oversized_or_deep)
     assert fallback.kind is ActionType.NONE
     assert fallback.args["reason"].startswith("invalid: ")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"action": "volume", "change": "sideways"},
+        {"action": "window", "command": "destroy"},
+        {"action": "set_timer", "seconds": "0"},
+        {"action": "set_timer", "seconds": "-5"},
+        {"action": "set_timer", "seconds": "86401"},
+        {"action": "set_timer", "seconds": "\u0665"},
+        {"action": "set_timer", "seconds": "1.5"},
+        {"action": "lock_pc", "extra": "x"},
+    ],
+)
+def test_new_actions_reject_bad_values(payload: dict[str, str]) -> None:
+    with pytest.raises(ActionError):
+        parse_action(payload)

@@ -1,0 +1,310 @@
+import json
+import sys
+import threading
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from fakes import FakeBackend
+from ultron import app
+from ultron.app import Session
+from ultron.assistant import Assistant
+from ultron.config import load_config
+from ultron.executor import Executor
+from ultron.speech import SapiSpeaker
+from ultron.stt import TranscriptResult
+from ultron.telemetry import LatencyLogger
+from ultron.wake import FRAME_MS, Segmenter, after_wake_word
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = load_config(ROOT / "config.toml")
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class FakeSpeaker:
+    busy = False
+
+    def __init__(self) -> None:
+        self.said: list[str] = []
+
+    def say(self, text: str) -> None:
+        self.said.append(text)
+
+    def stop(self) -> None: ...
+
+    def close(self, timeout: float = 0) -> None: ...
+
+
+class World:
+    """An assistant wired to fakes, with every call recorded."""
+
+    def __init__(self, *, live: bool = True, **backend: list[str]) -> None:
+        self.clock = Clock()
+        self.backend = FakeBackend(**backend)
+        self.cancel = threading.Event()
+        config = replace(CONFIG, executor=replace(CONFIG.executor, dry_run=not live))
+        executor = Executor(
+            self.backend, config, self.cancel, sleep=self.clock.sleep, clock=self.clock
+        )
+        self.assistant = Assistant(
+            config,
+            executor,
+            clock=self.clock,
+            now=lambda: datetime(2026, 12, 26, 9, 5),
+            battery=lambda: (80, False),
+        )
+
+    @property
+    def acted(self) -> list[tuple[str, tuple[str, ...]]]:
+        return [call for call in self.backend.calls if not call[0].startswith("foreground")]
+
+
+def test_close_window_waits_for_yes() -> None:
+    world = World(titles=["Notes - Notepad"], processes=["notepad.exe"])
+    assert world.assistant.handle("close this window").status == "ask"
+    assert world.acted == []
+    assert world.assistant.handle("yes").status == "done"
+    assert world.acted == [("window", ("close",))]
+
+
+@pytest.mark.parametrize("answer", ["no", "never mind", "what a lovely day"])
+def test_anything_but_yes_drops_the_question(answer: str) -> None:
+    world = World(titles=["Notes"], processes=["notepad.exe"])
+    world.assistant.handle("close this window")
+    world.assistant.handle(answer)
+    world.assistant.handle("yes")
+    assert world.acted == []
+
+
+def test_a_late_yes_does_nothing() -> None:
+    world = World(titles=["Notes"], processes=["notepad.exe"])
+    world.assistant.handle("close this window")
+    world.clock.now += CONFIG.assistant.answer_timeout_s + 1
+    world.assistant.handle("yes")
+    assert world.acted == []
+
+
+def test_a_new_command_replaces_the_question() -> None:
+    world = World(titles=["Notes"], processes=["notepad.exe"])
+    world.assistant.handle("close this window")
+    assert world.assistant.handle("mute").status == "done"
+    world.assistant.handle("yes")
+    assert world.acted == [("hotkey", ("media_volume_mute",))]
+
+
+def test_second_step_is_skipped_when_the_first_fails() -> None:
+    world = World(titles=["Something else"])
+    reply = world.assistant.handle("open notepad and type hello")
+    assert reply.status == "failed"
+    assert "didn't come to the front" in reply.text
+    assert world.acted == [("launch", ("notepad.exe",))]
+
+
+def test_escape_stops_the_remaining_steps() -> None:
+    world = World(titles=["Untitled - Notepad"], processes=["notepad.exe"])
+    world.cancel.set()
+    assert world.assistant.handle("open notepad and type hello").text == "Stopped."
+    assert world.acted == []
+
+
+def test_practice_mode_touches_nothing() -> None:
+    world = World(live=False)
+    reply = world.assistant.handle("open notepad and type hello")
+    assert reply.text == "Practice mode. I would open Notepad and type: hello."
+    assert world.backend.calls == []
+
+
+def test_answers() -> None:
+    ask = World().assistant.handle
+    assert ask("what time is it").text == "It's 9:05 AM."
+    assert ask("what's the date").text == "It's Saturday, 26 December 2026."
+    assert ask("how much battery is left").text == "Battery is at 80 percent."
+    assert ask("say that again").text == "Battery is at 80 percent."
+    assert ask("goodbye").end
+
+
+def test_visible_actions_are_not_spoken() -> None:
+    assert not World().assistant.handle("volume up").speak
+    assert World().assistant.handle("open github").speak
+
+
+def test_timers_finish_and_cancel() -> None:
+    world = World()
+    world.assistant.handle("set a timer for one minute")
+    world.assistant.handle("remind me to stretch in two minutes")
+    world.clock.now += 61
+    assert world.assistant.announcements() == ["Time's up. Your timer for 1 minute is done."]
+    assert world.assistant.handle("how long is left").text == "59 seconds left."
+    world.clock.now += 60
+    assert world.assistant.announcements() == ["Reminder: stretch."]
+    assert world.assistant.handle("cancel the timer").text == "No timers are running."
+
+
+@pytest.mark.parametrize(
+    ("heard", "command"),
+    [
+        ("Hey Ultron. What time is it?", "What time is it?"),
+        ("A Ultron take a screenshot", "take a screenshot"),
+        ("Altron, mute", "mute"),
+        ("Ultron", ""),
+        ("I saw the Ultron film", None),
+        ("The electron moves", None),
+        ("Neutron star", None),
+        ("", None),
+    ],
+)
+def test_wake_word(heard: str, command: str | None) -> None:
+    assert after_wake_word(heard) == command
+
+
+def test_hands_free_ignores_talk_without_the_name() -> None:
+    world = World()
+    assert world.assistant.handle_ambient("mute") is None
+    assert world.assistant.handle_ambient("Ultron").text == "Yes?"
+    assert world.assistant.handle_ambient("mute").status == "done"
+    assert world.assistant.handle_ambient("mute") is None
+    assert len(world.acted) == 1
+
+
+def _tone(ms: int, level: float) -> np.ndarray:
+    samples = np.random.default_rng(1).normal(0, level * 32768, 16 * ms)
+    return np.clip(samples, -32768, 32767).astype(np.int16)
+
+
+def _segments(audio: np.ndarray) -> list[float]:
+    segmenter = Segmenter()
+    size = segmenter.frame_size
+    found = [segmenter.feed(audio[i : i + size]) for i in range(0, len(audio) - size, size)]
+    return [len(clip) / 16000 for clip in found if clip is not None]
+
+
+def test_segmenter_finds_speech_and_ignores_clicks_and_hum() -> None:
+    quiet = _tone(1500, 0.001)
+    speech = _tone(1000, 0.1)
+    lengths = _segments(np.concatenate([quiet, speech, quiet, speech, quiet]))
+    assert len(lengths) == 2
+    assert all(1.0 < length < 2.2 for length in lengths)
+    assert _segments(np.concatenate([quiet, _tone(FRAME_MS * 2, 0.3), quiet])) == []
+    assert _segments(_tone(8000, 0.004)) == []
+
+
+def test_segmenter_hears_the_first_command_in_a_noisy_room() -> None:
+    hiss = _tone(1500, 0.01)
+    assert len(_segments(np.concatenate([hiss, _tone(1000, 0.15), hiss]))) == 1
+
+
+def test_segmenter_learns_a_constant_fan() -> None:
+    """A loud fan costs at most one long clip. After that it is background."""
+    assert len(_segments(_tone(60000, 0.03))) <= 1
+
+
+def _session(world: World, heard: str, tmp_path: Path) -> tuple[Session, FakeSpeaker, list[str]]:
+    speaker, shown = FakeSpeaker(), []
+    stt = SimpleNamespace(transcribe=lambda _clip: TranscriptResult(heard, "fake", 1.0))
+    session = Session(
+        world.assistant,
+        speaker,
+        stt=stt,
+        latency=LatencyLogger(tmp_path, "latency.jsonl"),
+        idle_timeout_s=60,
+        clock=world.clock,
+        out=shown.append,
+    )
+    return session, speaker, shown
+
+
+def test_session_logs_timings_but_never_words(tmp_path: Path) -> None:
+    session, _speaker, shown = _session(World(), "search the web for my secret", tmp_path)
+    session.on_clip(np.zeros(10, dtype=np.int16))
+    text = (tmp_path / "latency.jsonl").read_text(encoding="utf-8")
+    assert {"stt_ms", "act_ms", "total_ms"} <= set(json.loads(text))
+    assert "secret" not in text
+    assert "secret" in shown[0]
+
+
+def test_session_drops_ambient_talk_without_a_trace(tmp_path: Path) -> None:
+    session, speaker, shown = _session(World(), "private chat about money", tmp_path)
+    assert session.on_clip(np.zeros(10, dtype=np.int16), ambient=True) is None
+    assert (speaker.said, shown) == ([], [])
+    assert not (tmp_path / "latency.jsonl").exists()
+
+
+def test_session_switches_off_when_idle_unless_a_timer_runs(tmp_path: Path) -> None:
+    world = World()
+    session, speaker, _shown = _session(world, "", tmp_path)
+    session.on_text("set a timer for two minutes")
+    world.clock.now += 90
+    session.tick()
+    assert not session.ended
+    world.clock.now += 31
+    session.tick()
+    assert speaker.said[-1].startswith("Time's up")
+    world.clock.now += 61
+    session.tick()
+    assert session.ended
+
+
+class FakeVoice:
+    Rate = 0
+
+    def __init__(self) -> None:
+        self.spoken: list[tuple[str, int]] = []
+        self.talking = threading.Event()
+        self.finish = threading.Event()
+
+    def Speak(self, text: str, flags: int) -> None:
+        self.spoken.append((text, flags))
+        if text:
+            self.talking.set()
+
+    def WaitUntilDone(self, _ms: int) -> bool:
+        return self.finish.wait(0.01)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="uses Windows COM")
+def test_speaker_can_be_interrupted() -> None:
+    voice = FakeVoice()
+    speaker = SapiSpeaker(voice_factory=lambda: voice)
+    assert speaker.wait_ready()
+    speaker.say("a long answer")
+    speaker.say("still waiting")
+    assert voice.talking.wait(2)
+    assert speaker.busy
+    speaker.stop()
+    speaker.close(timeout=2)
+    assert not speaker.busy
+    assert [text for text, _flags in voice.spoken] == ["a long answer", ""]
+
+
+def test_missing_voice_is_reported_not_raised() -> None:
+    def _broken() -> None:
+        raise OSError("no voice")
+
+    speaker = SapiSpeaker(voice_factory=_broken)
+    assert not speaker.wait_ready()
+    speaker.say("hello")
+    assert not speaker.busy
+
+
+def test_typed_session_from_the_command_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "stdin", iter(["open notepad\n", "goodbye\n"]))
+    assert app.main(["--text", "--quiet", "--config", str(ROOT / "config.toml")]) == 0
+    out = capsys.readouterr().out
+    assert "I would open Notepad" in out
+    assert "Goodbye." in out

@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from ultron.assistant import Assistant, Reply
+from ultron.assistant import Assistant, Reply, key_terms
 from ultron.audio import MicSource, PTTWorker, PushToTalk
 from ultron.config import Config, ConfigError, load_config
 from ultron.executor import Executor, OSBackend, _DryRunOnlyBackend
@@ -217,7 +217,7 @@ def _load_stt(config: Config) -> STTEngine:
     if config.audio.sample_rate != 16000 or config.audio.channels != 1:
         raise STTError("[audio] must use sample_rate = 16000 and channels = 1")
     print("Loading the speech model...", flush=True)
-    stt = MoonshineSTT(config.stt)
+    stt = MoonshineSTT(config.stt, key_terms=key_terms(config))
     stt.load()
     return stt
 

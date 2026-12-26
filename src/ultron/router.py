@@ -9,6 +9,7 @@ from ultron.actions import Action, ActionError, ActionType, parse_action, safe_p
 
 _FILLERS: tuple[str, ...] = (
     "hey ultron",
+    "a ultron",
     "okay ultron",
     "ok ultron",
     "could you",
@@ -31,7 +32,7 @@ _NEGATION_PREFIXES: tuple[str, ...] = (
 
 _CONTRACTION_APOSTROPHE_RE = re.compile(r"(?<=\w)['\u2019](?=\w)")
 _LEADING_FILLER_RE = re.compile(
-    r"^(?:(?:hey|okay|ok)[\s,]+ultron|could\s+you|would\s+you|can\s+you|ultron|please|um|uh)(?:[\s,;:.!?-]+|$)",
+    r"^(?:(?:hey|okay|ok|a)[\s,]+ultron|could\s+you|would\s+you|can\s+you|ultron|please|um|uh)(?:[\s,;:.!?-]+|$)",
     re.IGNORECASE,
 )
 _TYPE_CMD_RE = re.compile(r"^type\s+(.+)$", re.IGNORECASE | re.DOTALL)

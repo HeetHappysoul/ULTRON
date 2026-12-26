@@ -16,8 +16,9 @@ from numpy.typing import NDArray
 
 FRAME_MS = 30
 _WAKE_WORD = "ultron"
+_MAX_START_FLOOR = 0.03  # talking during start-up must not count as background
 _WAKE_SCORE = 0.8
-_GREETING_RE = re.compile(r"^(?:hey|hi|hello|ok|okay)\b[\s,.!]*", re.IGNORECASE)
+_GREETING_RE = re.compile(r"^(?:hey|hi|hello|ok|okay|a)\b[\s,.!]*", re.IGNORECASE)
 _FIRST_WORD_RE = re.compile(r"^([\w’']+)[\s,.!?:;-]*", re.UNICODE)
 
 
@@ -59,6 +60,7 @@ class Segmenter:
         pre_roll_ms: int = 300,
         min_speech_ms: int = 250,
         max_ms: int = 12000,
+        learn_ms: int = 500,
     ) -> None:
         self.frame_size = sample_rate * FRAME_MS // 1000
         self._ratio = ratio
@@ -69,6 +71,8 @@ class Segmenter:
         self._max = max_ms // FRAME_MS
         self._pre_roll: deque[NDArray[np.int16]] = deque(maxlen=pre_roll_ms // FRAME_MS)
         self._floor = min_level / ratio
+        self._learn = learn_ms // FRAME_MS
+        self._first_levels: list[float] = []
         self.reset()
 
     def reset(self) -> None:
@@ -87,6 +91,12 @@ class Segmenter:
     def feed(self, frame: NDArray[np.int16]) -> NDArray[np.int16] | None:
         """Add one frame. Returns the whole utterance once the speaker stops."""
         level = loudness(frame)
+        if len(self._first_levels) < self._learn:
+            # Measure the room first. Without this, hiss at start-up counts as speech.
+            self._first_levels.append(level)
+            self._floor = min(float(np.median(self._first_levels)), _MAX_START_FLOOR)
+            self._pre_roll.append(frame)
+            return None
         is_loud = level > max(self._min_level, self._floor * self._ratio)
 
         if not self._frames:

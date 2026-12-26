@@ -319,3 +319,34 @@ def test_cli_record_refuses_non_windows(
     exit_code = main(["--config", str(repo_config), "--record"])
     assert exit_code == 1
     assert "only supported on Windows" in capsys.readouterr().err
+
+
+def test_ptt_worker_survives_a_microphone_error() -> None:
+    """A mic unplugged once must not leave the assistant deaf for good."""
+
+    class _BrokenOnce:
+        def __init__(self) -> None:
+            self.starts = 0
+
+        def start(self) -> None:
+            self.starts += 1
+            if self.starts == 1:
+                raise RuntimeError("no microphone")
+
+        def stop(self) -> np.ndarray:
+            return np.ones(16000, dtype=np.int16)
+
+    now = [0.0]
+    events: queue.Queue[str | None] = queue.Queue()
+    clips: list[np.ndarray] = []
+    errors: list[Exception] = []
+    ptt = PushToTalk(_BrokenOnce(), _audio_config(), clock=lambda: now[0])
+    with PTTWorker(ptt, events, on_clip=clips.append, on_error=errors.append):
+        for event in ("press", "release", "press"):
+            events.put(event)
+        events.join()
+        now[0] = 1.0
+        events.put("release")
+        events.join()
+    assert [str(exc) for exc in errors] == ["no microphone"]
+    assert len(clips) == 1

@@ -11,6 +11,7 @@ from ultron.actions import Action, ActionType, parse_action
 from ultron.config import (
     AppConfig,
     AppEntry,
+    AssistantConfig,
     AudioConfig,
     Config,
     ExecutorConfig,
@@ -71,6 +72,14 @@ def _make_config(
             model_arch="small_streaming",
             models_dir="models",
         ),
+        assistant=AssistantConfig(
+            voice_replies=False,
+            voice="default",
+            voice_rate=0,
+            answer_timeout_s=10.0,
+            idle_timeout_min=60.0,
+        ),
+        sites={"github": "https://github.com"},
         apps={
             "chrome": AppEntry(target="chrome", window_title="Google Chrome"),
             "notepad": AppEntry(target="notepad.exe", window_title="Notepad"),
@@ -405,3 +414,67 @@ def test_cli_live_refuses_on_non_windows(
     assert exit_code == 1
     captured = capsys.readouterr()
     assert "only supported on Windows" in captured.err
+
+
+def _run(payload: dict[str, str], backend: FakeBackend) -> ExecResult:
+    executor = Executor(backend, _make_config(), threading.Event())
+    return executor.execute(parse_action(payload))
+
+
+@pytest.mark.parametrize(
+    ("payload", "calls"),
+    [
+        ({"action": "volume", "change": "up"}, [("hotkey", ("media_volume_up",))] * 5),
+        ({"action": "volume", "change": "mute"}, [("hotkey", ("media_volume_mute",))]),
+        ({"action": "media", "control": "next"}, [("hotkey", ("media_next",))]),
+        ({"action": "window", "command": "minimize"}, [("window", ("minimize",))]),
+        ({"action": "window", "command": "show_desktop"}, [("hotkey", ("win", "d"))]),
+        ({"action": "lock_pc"}, [("lock", ())]),
+        ({"action": "open_site", "site": "github"}, [("open_url", ("https://github.com",))]),
+        (
+            {"action": "web_search", "query": "cats & dogs"},
+            [("open_url", ("https://www.google.com/search?q=cats+%26+dogs",))],
+        ),
+    ],
+)
+def test_new_actions_reach_the_backend(
+    payload: dict[str, str], calls: list[tuple[str, tuple[str, ...]]]
+) -> None:
+    backend = FakeBackend()
+    assert _run(payload, backend).status == "done"
+    assert backend.calls == calls
+
+
+def test_unknown_site_is_refused() -> None:
+    backend = FakeBackend()
+    result = _run({"action": "open_site", "site": "evil"}, backend)
+    assert (result.status, result.detail) == ("failed", "site not allowed: evil")
+    assert backend.calls == []
+
+
+@pytest.mark.parametrize(
+    ("title", "process"),
+    [
+        ("Program Manager", "explorer.exe"),
+        ("", ""),
+        ("Terminal", "WindowsTerminal.exe"),
+        ("Protected", ""),
+    ],
+)
+def test_close_window_refuses_desktop_terminal_and_unknown(title: str, process: str) -> None:
+    backend = FakeBackend(titles=[title], processes=[process])
+    assert _run({"action": "window", "command": "close"}, backend).status == "failed"
+    assert "window" not in [name for name, _args in backend.calls]
+
+
+@pytest.mark.parametrize("command", ["enter", "paste", "undo"])
+def test_edit_keys_are_blocked_in_terminals(command: str) -> None:
+    backend = FakeBackend(titles=["PowerShell"], processes=["powershell.exe"])
+    assert _run({"action": "edit", "command": command}, backend).status == "failed"
+    assert "hotkey" not in [name for name, _args in backend.calls]
+
+
+def test_assistant_actions_never_reach_the_backend() -> None:
+    backend = FakeBackend()
+    assert _run({"action": "set_timer", "seconds": "5"}, backend).status == "skipped"
+    assert backend.calls == []

@@ -3,6 +3,7 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -213,3 +214,28 @@ def test_stt_cli_keyboard_interrupt_prints_stopped(
     monkeypatch.setattr("ultron.stt.load_config", raise_interrupt)
     assert main(["--listen"]) == 130
     assert capsys.readouterr().out.strip() == "Stopped."
+
+
+def test_word_hints_are_sent_and_optional(tmp_path: Path) -> None:
+    class _Transcriber:
+        def __init__(self, fail: bool) -> None:
+            self.fail, self.terms = fail, []
+
+        def set_keyterms(self, terms: list[str]) -> None:
+            if self.fail:
+                raise RuntimeError("not a streaming model")
+            self.terms = terms
+
+        def transcribe_without_streaming(self, *_args: object) -> SimpleNamespace:
+            return SimpleNamespace(lines=[])
+
+    for fail, expected in ((False, ["Ultron"]), (True, [])):
+        fake = _Transcriber(fail)
+        stt = MoonshineSTT(
+            _stt_config(),
+            models_root=tmp_path,
+            transcriber_factory=lambda _cfg, _dir, fake=fake: fake,
+            key_terms=["Ultron"],
+        )
+        stt.load()
+        assert fake.terms == expected
