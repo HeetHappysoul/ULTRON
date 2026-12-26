@@ -48,6 +48,7 @@ flowchart LR
 | `src/ultron/apps.py` | Lists the installed apps and decides which open window belongs to which app |
 | `src/ultron/boxes.py` | Finds the text box you name, such as "the search box" |
 | `src/ultron/meaning.py` | Matches new wordings to known commands by meaning, with a small offline model |
+| `src/ultron/sounds.py` | Matches misheard app names by sound, with changes common in Indian English |
 | `src/ultron/router.py` | The original strict rules, checked before anything looser |
 | `src/ultron/actions.py` | The list of allowed actions. Rejects everything else |
 | `src/ultron/executor.py` | Builds the plan and runs the safety checks |
@@ -60,7 +61,7 @@ flowchart LR
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b task/T12-live-fixes https://github.com/HeetHappysoul/ULTRON.git
+git clone -b task/T13-indian-english https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
@@ -139,7 +140,7 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - Loading the full list of installed apps did not change any earlier score.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 542 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. Moving the cursor and pressing keys in a real app was not.
+**Unit tests:** 578 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. Moving the cursor and pressing keys in a real app was not.
 
 Run it yourself:
 
@@ -158,6 +159,7 @@ Run it yourself:
 **Known limits**
 - About one in five unseen wordings is still missed or misread, even in clean audio, and about a quarter need a "yes" first
 - It mishears some names, such as "GitHub" and "Goa", more often in noise
+- In the first live test, an Indian English speaker's "Paint" was heard as "Bain" and "yes" as "He is". Ultron now recovers from both, but a better speech model is still being looked for
 - English only. Hindi words mixed into a command usually break it
 - No conversation or general questions. It only does what is on its list
 - In hands-free mode, anyone in the room can give commands

@@ -105,3 +105,10 @@
 - Changed: talk key F8, beep after the microphone is ready, stray "you" removed, more in the timing log.
 - Tried and removed: hints for all installed app names. They made older voice scores worse.
 - `ruff check .` clean and `pytest` 542 passed.
+
+## 2026-12-26 | T13 — Indian English and lost answers
+- Created branch `task/T13-indian-english` from `task/T12-live-fixes`.
+- Live, by the human: opening Calculator worked. "Close the calculator" was understood, but the spoken "yes" was misheard. "Paint" was heard as "page" and "Bain".
+- Added `sounds.py`, repeated questions, more ways to say yes, false-start handling and a microphone that is set up once.
+- Added `evaluation/record_my_voice.py` and `evaluation/my_voice_eval.py`.
+- `ruff check .` clean and `pytest` 578 passed. Rechecked voice sets did not get worse.

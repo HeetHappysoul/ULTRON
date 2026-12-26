@@ -83,8 +83,8 @@ def test_close_window_waits_for_yes() -> None:
     assert world.acted == [("window", ("close",))]
 
 
-@pytest.mark.parametrize("answer", ["no", "never mind", "what a lovely day"])
-def test_anything_but_yes_drops_the_question(answer: str) -> None:
+@pytest.mark.parametrize("answer", ["no", "never mind", "stop", "nope, leave it"])
+def test_a_no_drops_the_question(answer: str) -> None:
     world = World(titles=["Notes"], processes=["notepad.exe"])
     world.assistant.handle("close this window")
     world.assistant.handle(answer)
@@ -332,6 +332,10 @@ class FakeKeys:
 class FakeMic:
     def __init__(self, *_args: object) -> None: ...
 
+    def prepare(self) -> None: ...
+
+    def close(self) -> None: ...
+
     def start(self) -> None: ...
 
     def stop(self) -> np.ndarray:
@@ -431,3 +435,35 @@ def test_a_misspelled_talk_key_is_an_error(tmp_path: Path) -> None:
     config = replace(CONFIG, audio=replace(CONFIG.audio, ptt_key="f88"))
     with pytest.raises(ConfigError, match="f88"):
         app.run_push_to_talk(session, config, threading.Event())
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["yes", "Yes please close it.", "ya", "close it", "Close this window.", "okay do it"],
+)
+def test_many_ways_to_say_yes(answer: str) -> None:
+    world = World(titles=["Notes"], processes=["notepad.exe"])
+    world.assistant.handle("close this window")
+    assert world.assistant.handle(answer).status == "done"
+    assert world.acted == [("window", ("close",))]
+
+
+def test_a_misheard_yes_does_not_lose_the_question() -> None:
+    """From the live test: "yes" was heard as "Thank you." and then as "He is."."""
+    world = World(titles=["Notes"], processes=["notepad.exe"])
+    world.assistant.handle("close this window")
+    for heard in ("Thank you.", "He is."):
+        reply = world.assistant.handle(heard)
+        assert reply.text == "Sorry, I didn't catch that. Should I close this window?"
+        assert world.acted == []
+    assert world.assistant.handle("Yes.").status == "done"
+
+
+def test_the_question_is_repeated_only_twice() -> None:
+    world = World(titles=["Notes"], processes=["notepad.exe"])
+    world.assistant.handle("close this window")
+    for _ in range(3):
+        last = world.assistant.handle("blah blah")
+    assert last.status == "unknown"
+    world.assistant.handle("yes")
+    assert world.acted == []

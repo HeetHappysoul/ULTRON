@@ -351,3 +351,46 @@ def test_ptt_worker_survives_a_microphone_error() -> None:
         events.join()
     assert [str(exc) for exc in errors] == ["no microphone"]
     assert len(clips) == 1
+
+
+class _FakeDevice:
+    """Stands in for sounddevice and counts how often the microphone is set up."""
+
+    def __init__(self) -> None:
+        self.opened = 0
+        self.unplugged = False
+
+    def InputStream(self, **options: object) -> "_FakeDevice":
+        self.opened += 1
+        self.unplugged = False
+        self.callback = options["callback"]
+        return self
+
+    def start(self) -> None:
+        if self.unplugged:
+            raise RuntimeError("device gone")
+        self.callback(np.array([[5], [6]], dtype=np.int16), 2, None, None)
+
+    def stop(self) -> None: ...
+
+    def close(self) -> None: ...
+
+
+def test_microphone_is_set_up_once_and_again_after_unplugging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    device = _FakeDevice()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "sounddevice", device)
+    mic = MicSource()
+    mic.prepare()
+    assert mic.stop().size == 0  # Set up, but nothing recorded yet.
+    for _ in range(3):
+        mic.start()
+        assert mic.wait_ready(0)
+        assert mic.stop().tolist() == [5, 6]
+    assert device.opened == 1
+    device.unplugged = True
+    mic.start()
+    assert mic.stop().tolist() == [5, 6]
+    assert device.opened == 2

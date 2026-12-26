@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -127,9 +128,9 @@ def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) 
 
     # The recorder has its own cancel flag. Sharing one let the worker clear an Esc
     # that was meant to stop a running action.
-    ptt = PushToTalk(
-        MicSource(config.audio.sample_rate, config.audio.channels), config.audio
-    )
+    source = MicSource(config.audio.sample_rate, config.audio.channels)
+    source.prepare()
+    ptt = PushToTalk(source, config.audio)
     worker = PTTWorker(
         ptt,
         events,
@@ -140,7 +141,11 @@ def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) 
     )
     key = config.audio.ptt_key.upper()
     print(f"Ready. Hold {key}, wait for the beep, then speak. Esc stops, Ctrl+C quits.")
-    with worker, HotkeyListener(config.audio.ptt_key, events, cancel):
+    with (
+        closing(source),
+        worker,
+        HotkeyListener(config.audio.ptt_key, events, cancel),
+    ):
         while not session.ended:
             if cancel.is_set():
                 session.speaker.stop()

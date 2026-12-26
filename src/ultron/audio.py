@@ -75,6 +75,7 @@ class MicSource:
         self._frames: list[NDArray[np.int16]] = []
         self._stream: Any = None
         self._ready = threading.Event()
+        self._recording = False
 
     def _callback(
         self,
@@ -97,37 +98,61 @@ class MicSource:
         with self._lock:
             self._frames.clear()
 
+    def prepare(self) -> None:
+        """Set the microphone up without recording.
+
+        Setting it up on every key press took 0.4 to 0.6 seconds in the first live test.
+        Nothing is captured until start() is called.
+        """
+        if self._stream is None:
+            self._stream = self._sd.InputStream(
+                samplerate=self._sample_rate,
+                channels=self._channels,
+                dtype="int16",
+                callback=self._callback,
+            )
+
     def start(self) -> None:
-        """Open and start the sounddevice InputStream."""
-        if self._stream is not None:
+        """Start recording, setting the microphone up again if it has changed."""
+        if self._recording:
             return
         self._ready.clear()
         with self._lock:
             self._frames.clear()
-        stream = self._sd.InputStream(
-            samplerate=self._sample_rate,
-            channels=self._channels,
-            dtype="int16",
-            callback=self._callback,
-        )
-        stream.start()
-        self._stream = stream
+        self.prepare()
+        try:
+            self._stream.start()
+        except Exception:  # noqa: BLE001 - e.g. a headset was unplugged since last time
+            self.close()
+            self.prepare()
+            self._stream.start()
+        self._recording = True
 
     def stop(self) -> NDArray[np.int16]:
-        """Stop and close the InputStream and return collected int16 samples."""
-        stream = self._stream
-        self._stream = None
-        if stream is not None:
+        """Stop recording and return the int16 samples. The microphone stays set up."""
+        if self._recording:
+            self._recording = False
             try:
-                stream.stop()
-            finally:
-                stream.close()
+                self._stream.stop()
+            except Exception:  # noqa: BLE001 - set it up afresh next time
+                self.close()
         with self._lock:
             if not self._frames:
                 return np.empty(0, dtype=np.int16)
             collected = np.concatenate(self._frames)
             self._frames.clear()
             return collected.astype(np.int16, copy=False)
+
+    def close(self) -> None:
+        """Let go of the microphone."""
+        stream = self._stream
+        self._stream = None
+        self._recording = False
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception as exc:  # noqa: BLE001 - it may already be gone
+                print(f"Microphone did not close cleanly: {exc}", file=sys.stderr)
 
 
 class PushToTalk:
@@ -144,7 +169,9 @@ class PushToTalk:
         self._source = source
         self._config = config.audio if isinstance(config, Config) else config
         self._clock = clock
-        self.cancel_event = cancel_event if cancel_event is not None else threading.Event()
+        self.cancel_event = (
+            cancel_event if cancel_event is not None else threading.Event()
+        )
         self._beep_fn = beep_fn
         self._lock = threading.Lock()
         self._state = PTTState.IDLE
@@ -191,7 +218,9 @@ class PushToTalk:
         with self._lock:
             if self._state is not PTTState.RECORDING:
                 return None
-            started_at = self._started_at if self._started_at is not None else self._clock()
+            started_at = (
+                self._started_at if self._started_at is not None else self._clock()
+            )
             duration = self._clock() - started_at
             clip = self._source.stop()
             self._state = PTTState.IDLE
@@ -210,7 +239,9 @@ class PushToTalk:
         with self._lock:
             if self._state is not PTTState.RECORDING:
                 return None
-            started_at = self._started_at if self._started_at is not None else self._clock()
+            started_at = (
+                self._started_at if self._started_at is not None else self._clock()
+            )
             elapsed = self._clock() - started_at
             cancelled = self.cancel_event.is_set()
             if not cancelled and elapsed < self._config.max_duration_s:

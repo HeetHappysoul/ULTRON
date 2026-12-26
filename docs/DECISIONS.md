@@ -171,3 +171,22 @@
 ## 2026-12-26 | T12 | No hints for every installed app (tried and removed)
 - **Choice:** Give the speech model only the names in `config.toml`.
 - **Why:** Adding short names of all installed apps got "Paint" right 7 of 12 times instead of 5 in heavy hiss, but four older voice sets got worse in clean audio. Typing into boxes fell from 30 to 27 of 32.
+
+## 2026-12-26 | T13 | A misheard answer keeps the question
+- **Choice:** If the reply to a yes/no question is not understood, ask again, at most twice. Repeating the command or saying "close it" also counts as yes.
+- **Why:** In the live test "yes" was heard as "Thank you." and "He is.". The question was dropped after the first one, so the clear "Yes." that followed did nothing.
+
+## 2026-12-26 | T13 | Compare misheard app names by sound
+- **Choice:** After spelling fails, compare rough sounds, where P/B, T/D, K/G and V/W are close and a final T or D may be missing. Always ask.
+- **Why:** "Paint" was heard as "Bain". By spelling they have little in common.
+- **Trade-off:** It cannot help when a different word is heard, such as "page" for "Paint".
+
+## 2026-12-26 | T13 | Set the microphone up once, record only while the key is held
+- **Why:** Setting it up on every press took 375 to 641 ms in the live test.
+
+## 2026-12-26 | T13 | A lone verb that is repeated is a false start
+- **Why:** "Close. Go ahead and close the calculator" would have closed the window in front as well.
+
+## 2026-12-26 | T13 | Choose the next speech model on the user's own recordings
+- **Choice:** Record 30 short sentences with `evaluation/record_my_voice.py` and score each model on them. Recordings stay on the PC.
+- **Why:** Computer voices score 30 of 30 with today's model, so they cannot show an accent problem. A study of Indian English (Svarah, 2023) found 8.3 errors per 100 words for Whisper medium and 13.6 for Whisper base, but it did not test Moonshine or short commands.

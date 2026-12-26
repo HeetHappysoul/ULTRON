@@ -1,9 +1,9 @@
 # Handoff
 
-- **Current task:** T12 — fixes from the live test
-- **Branch:** `task/T12-live-fixes` (on top of T11, T10, T09 and T08; none is merged)
-- **Done:** T08 voice assistant, T09 apps by name, T10 typing into a named box, T11 meaning model. T12 live fixes. 542 tests pass.
-- **Exact next step:** Human runs the live test below, then `APPROVED T08`, `APPROVED T09`, `APPROVED T10`, `APPROVED T11` and `APPROVED T12`.
+- **Current task:** T13 — Indian English and lost answers
+- **Branch:** `task/T13-indian-english` (on top of T12, T11, T10, T09 and T08; none is merged)
+- **Done:** T08 voice assistant, T09 apps by name, T10 typing into a named box, T11 meaning model. T12 and T13 live fixes. 578 tests pass.
+- **Exact next step:** Human runs the live test below, then `APPROVED T08`, `APPROVED T09`, `APPROVED T10`, `APPROVED T11` `APPROVED T12` and `APPROVED T13`.
 - **Waiting on:** Live microphone, speaker and `--live` test by the human.
 - **Plan:** 1 apps by name (done), 2 type into a named box (done), 3 and 4 small offline model behind the fixed rules (done), 5 on-screen voice bar, 6 new blind test, demo and merge.
 - **Updated:** 2026-12-26 +05:30

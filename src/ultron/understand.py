@@ -18,6 +18,7 @@ from ultron.config import Config
 from ultron.durations import parse_duration
 from ultron.meaning import CLOSE, OPEN, MeaningMatcher
 from ultron.router import RuleRouter, normalize, strip_leading_fillers
+from ultron.sounds import SOUND_SCORE, sounds_like
 
 RUN_SCORE = 0.84
 ASK_SCORE = 0.72
@@ -459,8 +460,13 @@ _REASON_RE = re.compile(r" (?:because|cause|so that|so i|i want|i need|i have) .
 # Politeness and small talk around a command, removed before matching.
 _LEAD_RE = re.compile(
     r"^(?:kindly|sorry|oops|oh|actually|so|well|alright|just|hi|hello|quickly|bhai|yaar|"
+    r"yeah|yes|okay|ok|now|go ahead and|please go ahead and|"
     r"i want you to|i need you to|i would like you to|id like you to|will you|"
     r"can you|could you|would you|please) "
+)
+# "Close. Go ahead and close the calculator": the first word was a false start.
+_FALSE_START_RE = re.compile(
+    r"^(open|close|launch|start|quit|type|search)\b[\s,.!?]+(?=.*\b\1\b)", re.IGNORECASE
 )
 _TAIL_RE = re.compile(
     r" (?:for me|thanks|thank you|yaar|yar|na|bhai|ji|once|quickly|a bit|a little|"
@@ -513,6 +519,11 @@ _SEARCH_PATTERNS = tuple(
     for pattern, action in _SEARCH_RES
 )
 
+# Longer answers that start with yes: "yes please close it". Short words are the ones
+# most often misheard, so every natural longer form should work.
+_YES_STARTS = frozenset(
+    ["yes", "yeah", "yep", "yup", "ya", "yah", "sure", "okay", "ok"]
+)
 _YES = frozenset(
     [
         "yes",
@@ -528,7 +539,20 @@ _YES = frozenset(
         "confirmed",
         "absolutely",
     ]
-) | {"do it", "go ahead", "yes please", "please do", "of course"}
+) | {
+    "do it",
+    "go ahead",
+    "yes please",
+    "please do",
+    "of course",
+    "go ahead and do it",
+    "do that",
+    "yes yes",
+    "ya",
+    "yah",
+    "haan",
+    "ha",
+}
 _NO = frozenset(["no", "nope", "nah", "cancel", "stop", "dont", "wrong"]) | {
     "never mind",
     "do not",
@@ -559,6 +583,15 @@ def _tidy(norm: str) -> str:
         if shorter == norm:
             return norm
         norm = shorter
+
+
+def _drop_false_start(text: str) -> str:
+    """Remove a lone verb that is said again: "Close. Close Paint" -> "Close Paint"."""
+    rest = strip_leading_fillers(text)
+    match = _FALSE_START_RE.match(rest)
+    if match and re.match(r"^\w+\s*[,.!?]", rest):
+        return rest[match.end() :]
+    return text
 
 
 def _canon(norm: str) -> str:
@@ -600,7 +633,12 @@ def parse_answer(text: str) -> bool | None:
     # "No" is checked first, so "no, do it later" is never read as a yes.
     if phrase in _NO or words[:1] in (["no"], ["dont"], ["nope"]):
         return False
-    if phrase in _YES or (words[:1] in (["yes"], ["yeah"]) and not _NO & set(words)):
+    if phrase in _YES or (
+        words[:1]
+        and words[0] in _YES_STARTS
+        and len(words) <= 5
+        and not _NO & set(words)
+    ):
         return True
     return None
 
@@ -652,6 +690,7 @@ class Understander:
 
     def understand(self, text: str) -> Understanding:
         """Understand a whole utterance, which may hold up to three commands."""
+        text = _drop_false_start(text)
         norm = normalize(text)
         if not norm:
             return Understanding("empty", rule="empty")
@@ -829,7 +868,24 @@ class Understander:
             return Understanding(
                 "ask", (self._installed_action(starts[0]),), f"starts with: {said}"
             )
-        return None
+        return self._sounds_like_name(said)
+
+    def _sounds_like_name(self, said: str) -> Understanding | None:
+        """Catch accents: "open bain" -> "Should I open Paint?". Always asks."""
+        if len(said.split()) > 3:
+            return None
+        best: dict[str, tuple[float, Action]] = {}
+        for name, action in {**self._installed, **self._names}.items():
+            target = " ".join(action.args.values())
+            score = sounds_like(said, name)
+            if score > best.get(target, (0.0, action))[0]:
+                best[target] = (score, action)
+        ranked = sorted(best.values(), key=lambda item: item[0], reverse=True)
+        if not ranked or ranked[0][0] < SOUND_SCORE:
+            return None
+        if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < _CLEAR_LEAD:
+            return None  # Two names fit equally well.
+        return Understanding("ask", (ranked[0][1],), f"sounds like: {said}")
 
     def _joined(self, text: str, *, close: bool) -> Understanding | None:
         """Split "A and B" only where both sides are commands on their own."""
@@ -864,7 +920,8 @@ class Understander:
         if not norm:
             return None
         result = self._exact(text, norm)
-        if result is None and close:
+        if result is None and close and " " in _tidy(norm):
+            # One word is too little to guess from inside a longer sentence.
             result = self._close(norm)
         if result is not None and result.status in ("ok", "ask", "refused"):
             return result

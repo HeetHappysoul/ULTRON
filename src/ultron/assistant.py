@@ -17,7 +17,7 @@ from ultron.durations import say_duration
 from ultron.executor import Executor
 from ultron.meaning import MeaningMatcher
 from ultron.timers import Timer, TimerBoard
-from ultron.understand import Understander, parse_answer
+from ultron.understand import Understander, Understanding, parse_answer
 from ultron.wake import after_wake_word
 
 _DISPLAY_NAMES = {
@@ -41,6 +41,10 @@ _QUIET_KINDS = frozenset(
         ActionType.CLOSE_TAB,
     }
 )
+
+# After one of these, a waiting question is asked again instead of dropped.
+_NOT_UNDERSTOOD = frozenset({"unknown", "unknown_name", "empty", "unclear_time"})
+_MAX_RETRIES = 2
 
 _FAILURES = {
     "no browser in focus": "Click on your browser first, then ask me again.",
@@ -217,6 +221,7 @@ class Assistant:
         self._pending: tuple[Action, ...] = ()
         self._listen_until = 0.0
         self._last_text = ""
+        self._retries = 0
 
     @property
     def expecting(self) -> bool:
@@ -248,26 +253,26 @@ class Assistant:
 
     def _handle(self, text: str) -> Reply:
         pending = self._pending if self.expecting else ()
+        retries = self._retries
         self._pending = ()
         self._listen_until = 0.0
+        meant = self._understander.understand(text)
         if pending:
-            answer = parse_answer(text)
+            answer = self._read_answer(text, pending, meant)
             if answer is True:
                 return self._run(pending)
             if answer is False:
                 return Reply("Okay, I won't.", "declined")
-
-        meant = self._understander.understand(text)
+            if meant.status in _NOT_UNDERSTOOD and retries < _MAX_RETRIES:
+                # One misheard "yes" must not throw the question away.
+                self._retries = retries + 1
+                return self._ask(pending, "Sorry, I didn't catch that. ")
+        self._retries = 0
         match meant.status:
             case "ok":
                 return self._run(meant.actions)
             case "ask":
-                question = self._question(meant.actions)
-                if "?" not in question:
-                    return Reply(question, "not_open")
-                self._pending = meant.actions
-                self._listen_until = self._clock() + self._answer_timeout
-                return Reply(question, "ask", actions=meant.actions)
+                return self._ask(meant.actions)
             case "which":
                 names = meant.name.split(" or ")
                 short = [without_brackets(name) for name in names]
@@ -289,7 +294,7 @@ class Assistant:
                 return Reply("I didn't hear a command.", "empty", speak=False)
             case "unknown_name":
                 return Reply(
-                    f"I can't find an app called {meant.name} on this PC.",
+                    f"I heard {meant.name}, but I can't find an app like that on this PC.",
                     "unknown_name",
                 )
             case "unclear_time":
@@ -298,6 +303,30 @@ class Assistant:
                     "unclear_time",
                 )
         return Reply("Sorry, I don't know that one. Say help for ideas.", "unknown")
+
+    def _ask(self, actions: tuple[Action, ...], start: str = "") -> Reply:
+        """Ask before acting, and keep the actions until the answer comes."""
+        question = self._question(actions)
+        if "?" not in question:
+            return Reply(question, "not_open")
+        self._pending = actions
+        self._listen_until = self._clock() + self._answer_timeout
+        return Reply(start + question, "ask", actions=actions)
+
+    @staticmethod
+    def _read_answer(
+        text: str, pending: tuple[Action, ...], meant: Understanding
+    ) -> bool | None:
+        """Yes, no or neither. Asking for the same thing again also means yes."""
+        if meant.actions == pending:
+            return True
+        if meant.status == "refused":
+            return False
+        verb = describe(pending[0]).split()[0]
+        said = text.lower().strip(" .!?")
+        if said in (f"{verb} it", f"{verb} it please", f"please {verb} it"):
+            return True
+        return parse_answer(text)
 
     def _question(self, actions: tuple[Action, ...]) -> str:
         """Ask before acting, or say so at once if there is nothing to close."""
@@ -346,11 +375,17 @@ class Assistant:
             name = display_name(action.args["app"])
             return f"I started {name}, but it didn't come to the front."
         if detail == "no such box":
-            box = f"a {action.args['box']} box" if "box" in action.args else "a text box"
+            box = (
+                f"a {action.args['box']} box" if "box" in action.args else "a text box"
+            )
             return f"I can't find {box} in this window, so I didn't type anything."
         if detail.startswith("several boxes"):
             names = detail.partition(": ")[2]
-            found = f"I found more than one: {names}." if names else "I found several boxes."
+            found = (
+                f"I found more than one: {names}."
+                if names
+                else "I found several boxes."
+            )
             return f"{found} Say which one, or click it first and say: type, then your words."
         return _FAILURES.get(detail, f"That didn't work: {detail}.")
 
