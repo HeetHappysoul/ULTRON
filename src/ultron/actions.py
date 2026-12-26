@@ -15,7 +15,37 @@ class ActionType(StrEnum):
     CLOSE_TAB = "close_tab"
     TYPE_TEXT = "type_text"
     SEARCH_YOUTUBE = "search_youtube"
+    WEB_SEARCH = "web_search"
+    OPEN_SITE = "open_site"
+    VOLUME = "volume"
+    MEDIA = "media"
+    SCROLL = "scroll"
+    WINDOW = "window"
+    EDIT = "edit"
+    SCREENSHOT = "screenshot"
+    LOCK_PC = "lock_pc"
+    TELL = "tell"
+    SET_TIMER = "set_timer"
+    CANCEL_TIMER = "cancel_timer"
+    HELP = "help"
+    REPEAT = "repeat"
+    EXIT = "exit"
     NONE = "none"
+
+
+# Answered by the assistant itself. These never reach the Windows backend.
+ASSISTANT_KINDS: frozenset[ActionType] = frozenset(
+    {
+        ActionType.TELL,
+        ActionType.SET_TIMER,
+        ActionType.CANCEL_TIMER,
+        ActionType.HELP,
+        ActionType.REPEAT,
+        ActionType.EXIT,
+    }
+)
+
+MAX_TIMER_SECONDS = 24 * 60 * 60
 
 
 class ActionError(Exception):
@@ -26,8 +56,10 @@ class ActionError(Exception):
 class _ArgSpec:
     name: str
     required: bool
-    min_len: int
-    max_len: int
+    min_len: int = 1
+    max_len: int = 64
+    choices: tuple[str, ...] = ()
+    max_int: int | None = None
 
 
 _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
@@ -36,6 +68,46 @@ _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
     ActionType.CLOSE_TAB: (),
     ActionType.TYPE_TEXT: (_ArgSpec("text", required=True, min_len=1, max_len=500),),
     ActionType.SEARCH_YOUTUBE: (_ArgSpec("query", required=True, min_len=1, max_len=200),),
+    ActionType.WEB_SEARCH: (_ArgSpec("query", required=True, max_len=200),),
+    ActionType.OPEN_SITE: (_ArgSpec("site", required=True),),
+    ActionType.VOLUME: (
+        _ArgSpec("change", required=True, choices=("up", "down", "mute")),
+    ),
+    ActionType.MEDIA: (
+        _ArgSpec(
+            "control",
+            required=True,
+            choices=("play_pause", "stop", "next", "previous"),
+        ),
+    ),
+    ActionType.SCROLL: (_ArgSpec("direction", required=True, choices=("up", "down")),),
+    ActionType.WINDOW: (
+        _ArgSpec(
+            "command",
+            required=True,
+            choices=("minimize", "maximize", "close", "switch", "show_desktop"),
+        ),
+    ),
+    ActionType.EDIT: (
+        _ArgSpec(
+            "command",
+            required=True,
+            choices=("copy", "paste", "undo", "redo", "select_all", "save", "enter"),
+        ),
+    ),
+    ActionType.SCREENSHOT: (),
+    ActionType.LOCK_PC: (),
+    ActionType.TELL: (
+        _ArgSpec("topic", required=True, choices=("time", "date", "battery", "timer")),
+    ),
+    ActionType.SET_TIMER: (
+        _ArgSpec("seconds", required=True, max_int=MAX_TIMER_SECONDS),
+        _ArgSpec("label", required=False, max_len=100),
+    ),
+    ActionType.CANCEL_TIMER: (),
+    ActionType.HELP: (),
+    ActionType.REPEAT: (),
+    ActionType.EXIT: (),
     ActionType.NONE: (_ArgSpec("reason", required=False, min_len=0, max_len=200),),
 }
 
@@ -64,6 +136,16 @@ def _validate_arg(spec: _ArgSpec, raw_value: Any) -> str:
     if len(cleaned) > spec.max_len:
         raise ActionError(
             f"Argument '{spec.name}' exceeds max length of {spec.max_len} characters"
+        )
+    if spec.choices and cleaned not in spec.choices:
+        raise ActionError(
+            f"Argument '{spec.name}' must be one of: {', '.join(spec.choices)}"
+        )
+    if spec.max_int is not None and not (
+        cleaned.isascii() and cleaned.isdigit() and 1 <= int(cleaned) <= spec.max_int
+    ):
+        raise ActionError(
+            f"Argument '{spec.name}' must be a whole number from 1 to {spec.max_int}"
         )
     return cleaned
 

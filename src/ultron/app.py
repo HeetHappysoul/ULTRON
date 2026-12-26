@@ -1,0 +1,291 @@
+"""Run Ultron: python -m ultron [--live] [--hands-free | --text] [--quiet]."""
+
+import argparse
+import queue
+import sys
+import threading
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from ultron.assistant import Assistant, Reply
+from ultron.audio import MicSource, PTTWorker, PushToTalk
+from ultron.config import Config, ConfigError, load_config
+from ultron.executor import Executor, OSBackend, _DryRunOnlyBackend
+from ultron.hotkeys import HotkeyListener
+from ultron.speech import SapiSpeaker, SilentSpeaker, Speaker
+from ultron.stt import MoonshineSTT, STTEngine, STTError
+from ultron.telemetry import LatencyLogger, LatencyTracker
+from ultron.wake import MicStream, Segmenter
+from ultron.win_backend import WindowsBackend
+
+_POLL_S = 0.05
+_ECHO_TAIL_S = 0.3
+
+
+class Session:
+    """Connects speech-to-text, the conversation and the spoken reply."""
+
+    def __init__(
+        self,
+        assistant: Assistant,
+        speaker: Speaker,
+        *,
+        stt: STTEngine | None = None,
+        latency: LatencyLogger | None = None,
+        idle_timeout_s: float = 3600.0,
+        clock: Callable[[], float] = time.monotonic,
+        out: Callable[[str], None] | None = None,
+    ) -> None:
+        self.assistant = assistant
+        self.speaker = speaker
+        self._stt = stt
+        self._latency = latency
+        self._idle_timeout_s = idle_timeout_s
+        self._clock = clock
+        self._out = out or (lambda line: print(line, flush=True))
+        self._last_active = clock()
+        self.ended = False
+
+    def on_clip(
+        self, clip: NDArray[np.int16], *, ambient: bool = False
+    ) -> Reply | None:
+        """Transcribe one recording, act on it and reply."""
+        if self._stt is None:
+            raise STTError("no speech-to-text engine")
+        tracker = LatencyTracker()
+        with tracker.stage("stt"):
+            heard = self._stt.transcribe(clip).text
+        with tracker.stage("act"):
+            reply = (
+                self.assistant.handle_ambient(heard)
+                if ambient
+                else self.assistant.handle(heard)
+            )
+        if reply is None:
+            return None  # Not for Ultron: not shown, not logged.
+        record = tracker.finish()
+        record["status"] = reply.status  # Timings only. Never the words spoken.
+        if self._latency is not None:
+            self._latency.log(record)
+        self._out(f"You:    {heard or '(nothing)'}")
+        self._deliver(reply, f"  [{record['total_ms']:.0f} ms]")
+        return reply
+
+    def on_text(self, text: str) -> Reply:
+        """Handle one typed command."""
+        reply = self.assistant.handle(text)
+        self._deliver(reply)
+        return reply
+
+    def tick(self) -> None:
+        """Announce finished timers and end the session after a long silence."""
+        for text in self.assistant.announcements():
+            self._last_active = self._clock()
+            self._out(f"Ultron: {text}")
+            self.speaker.say(text)
+        if self.assistant.timers.remaining():
+            self._last_active = self._clock()
+        elif self._clock() - self._last_active >= self._idle_timeout_s:
+            self._out("Ultron: Nothing for a while, so I'm switching off.")
+            self.ended = True
+
+    def _deliver(self, reply: Reply, note: str = "") -> None:
+        self._last_active = self._clock()
+        self._out(f"Ultron: {reply.text}{note}")
+        if reply.speak:
+            self.speaker.say(reply.text)
+        if reply.end:
+            self.ended = True
+
+
+def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) -> None:
+    """Hold the key, speak, let go. Esc stops speech, typing and recording."""
+    clips: queue.Queue[NDArray[np.int16]] = queue.Queue()
+    events: queue.Queue[str | None] = queue.Queue()
+
+    def _on_press() -> None:
+        cancel.clear()
+        session.speaker.stop()  # Ultron must not hear itself.
+
+    # The recorder has its own cancel flag. Sharing one let the worker clear an Esc
+    # that was meant to stop a running action.
+    ptt = PushToTalk(
+        MicSource(config.audio.sample_rate, config.audio.channels), config.audio
+    )
+    worker = PTTWorker(
+        ptt,
+        events,
+        on_clip=clips.put,
+        ignore_idle_cancel=True,
+        on_press=_on_press,
+        on_error=lambda exc: print(f"Microphone problem: {exc}", file=sys.stderr),
+    )
+    print(f"Ready. Hold {config.audio.ptt_key} and speak. Esc stops, Ctrl+C quits.")
+    with worker, HotkeyListener(config.audio.ptt_key, events, cancel):
+        while not session.ended:
+            if cancel.is_set():
+                session.speaker.stop()
+            too_long = ptt.check_timeout()
+            if too_long is not None:
+                clips.put(too_long)
+            try:
+                clip = clips.get(timeout=_POLL_S)
+            except queue.Empty:
+                pass
+            else:
+                if not cancel.is_set():
+                    session.on_clip(clip)
+            session.tick()
+
+
+def run_hands_free(session: Session, config: Config, cancel: threading.Event) -> None:
+    """Listen all the time and act only on speech that starts with "Ultron"."""
+    segmenter = Segmenter(config.audio.sample_rate)
+    keys: queue.Queue[str | None] = queue.Queue()
+    print('Ready. Say "Ultron" and a command. Esc stops, Ctrl+C quits.')
+    print("The microphone is on. Speech without my name is thrown away.")
+    deaf_until = 0.0
+    with (
+        MicStream(config.audio.sample_rate, segmenter.frame_size) as mic,
+        HotkeyListener(config.audio.ptt_key, keys, cancel),
+    ):
+        while not session.ended:
+            if cancel.is_set():
+                session.speaker.stop()
+                cancel.clear()
+            if session.speaker.busy:
+                deaf_until = time.monotonic() + _ECHO_TAIL_S
+            if time.monotonic() < deaf_until:
+                mic.clear()
+                segmenter.reset()
+                time.sleep(_POLL_S)
+            else:
+                try:
+                    clip = segmenter.feed(mic.frames.get(timeout=_POLL_S))
+                except queue.Empty:
+                    clip = None
+                if clip is not None:
+                    session.on_clip(clip, ambient=True)
+            session.tick()
+
+
+def run_text(session: Session) -> None:
+    """Type commands instead of speaking them."""
+    lines: queue.Queue[str | None] = queue.Queue()
+
+    def _read() -> None:
+        for line in sys.stdin:
+            lines.put(line.strip())
+        lines.put(None)
+
+    threading.Thread(target=_read, daemon=True).start()
+    print("Ready. Type a command and press Enter. Ctrl+C quits.", flush=True)
+    while not session.ended:
+        try:
+            line = lines.get(timeout=_POLL_S)
+        except queue.Empty:
+            session.tick()
+            continue
+        if line is None:
+            return
+        if line:
+            session.on_text(line)
+        session.tick()
+
+
+def make_speaker(config: Config, *, quiet: bool) -> Speaker:
+    """Use the Windows voice, or stay silent if it is off or cannot load."""
+    if quiet or not config.assistant.voice_replies or sys.platform != "win32":
+        return SilentSpeaker()
+    speaker = SapiSpeaker(config.assistant.voice, config.assistant.voice_rate)
+    if speaker.wait_ready():
+        return speaker
+    print(
+        f"No voice available ({speaker.error}). Replies will be printed.",
+        file=sys.stderr,
+    )
+    return SilentSpeaker()
+
+
+def _load_stt(config: Config) -> STTEngine:
+    if config.audio.sample_rate != 16000 or config.audio.channels != 1:
+        raise STTError("[audio] must use sample_rate = 16000 and channels = 1")
+    print("Loading the speech model...", flush=True)
+    stt = MoonshineSTT(config.stt)
+    stt.load()
+    return stt
+
+
+def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="python -m ultron", description="Ultron, an offline voice assistant."
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="really do things. Without it, Ultron only says what it would do",
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--hands-free", action="store_true", help='listen for "Ultron" instead of a key'
+    )
+    mode.add_argument("--text", action="store_true", help="type instead of speaking")
+    parser.add_argument("--quiet", action="store_true", help="print replies only")
+    parser.add_argument("--config", type=Path, default=Path("config.toml"))
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Start one assistant session."""
+    args = _parse_args(argv)
+    if sys.platform != "win32" and (args.live or not args.text):
+        print("Error: off Windows, only --text without --live works.", file=sys.stderr)
+        return 1
+    speaker: Speaker = SilentSpeaker()
+    try:
+        config = load_config(args.config)
+        config = replace(
+            config, executor=replace(config.executor, dry_run=not args.live)
+        )
+        backend: OSBackend = WindowsBackend() if args.live else _DryRunOnlyBackend()
+        cancel = threading.Event()
+        assistant = Assistant(config, Executor(backend, config, cancel))
+        options: dict[str, Any] = {}
+        if not args.text:
+            options["stt"] = _load_stt(config)
+            options["latency"] = LatencyLogger(
+                config.telemetry.log_dir, config.telemetry.latency_file
+            )
+        speaker = make_speaker(config, quiet=args.quiet)
+        session = Session(
+            assistant,
+            speaker,
+            idle_timeout_s=config.assistant.idle_timeout_min * 60,
+            **options,
+        )
+        if args.live:
+            print("LIVE: commands will really run on this PC.")
+        else:
+            print("PRACTICE MODE: nothing on this PC is touched. Add --live to act.")
+        if args.text:
+            run_text(session)
+        elif args.hands_free:
+            run_hands_free(session, config, cancel)
+        else:
+            run_push_to_talk(session, config, cancel)
+    except KeyboardInterrupt:
+        speaker.stop()
+        print("Stopped.", flush=True)
+        return 130
+    except (ConfigError, STTError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        speaker.close()
+    return 0

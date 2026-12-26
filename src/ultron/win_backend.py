@@ -66,6 +66,30 @@ class WindowsBackend:
         """Open a URL in the default system browser."""
         webbrowser.open(url)
 
+    def window(self, command: str) -> None:
+        """Minimize, maximize or close the window in focus.
+
+        Closing posts WM_CLOSE, the same as clicking X, so apps can still ask to save.
+        """
+        hwnd = self._win32gui.GetForegroundWindow()
+        if not hwnd:
+            raise RuntimeError("no window in focus")
+        if command == "minimize":
+            self._win32gui.ShowWindow(hwnd, self._win32con.SW_MINIMIZE)
+        elif command == "maximize":
+            self._win32gui.ShowWindow(hwnd, self._win32con.SW_MAXIMIZE)
+        elif command == "close":
+            self._win32gui.PostMessage(hwnd, self._win32con.WM_CLOSE, 0, 0)
+        else:
+            raise ValueError(f"Unsupported window command: {command!r}")
+
+    def lock(self) -> None:
+        """Lock the PC. Windows ignores a simulated Win+L, so this calls the API."""
+        import ctypes
+
+        if not ctypes.windll.user32.LockWorkStation():
+            raise RuntimeError("Windows refused to lock the PC")
+
     def foreground_title(self) -> str:
         """Return the foreground window title, or '' on error."""
         try:

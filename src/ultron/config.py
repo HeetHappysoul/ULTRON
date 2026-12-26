@@ -7,7 +7,9 @@ from types import MappingProxyType
 from typing import Any
 
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
-_EXPECTED_SECTIONS = frozenset({"app", "telemetry", "executor", "apps", "audio", "stt"})
+_EXPECTED_SECTIONS = frozenset(
+    {"app", "telemetry", "executor", "apps", "sites", "audio", "stt", "assistant"}
+)
 _EXPECTED_APP_KEYS = frozenset({"log_level"})
 _EXPECTED_TELEMETRY_KEYS = frozenset({"log_dir", "latency_file"})
 _EXPECTED_EXECUTOR_KEYS = frozenset(
@@ -31,6 +33,15 @@ _EXPECTED_AUDIO_KEYS = frozenset(
     }
 )
 _EXPECTED_STT_KEYS = frozenset({"engine", "language", "model_arch", "models_dir"})
+_EXPECTED_ASSISTANT_KEYS = frozenset(
+    {
+        "voice_replies",
+        "voice",
+        "voice_rate",
+        "answer_timeout_s",
+        "idle_timeout_min",
+    }
+)
 
 
 class ConfigError(Exception):
@@ -94,6 +105,17 @@ class STTConfig:
 
 
 @dataclass(frozen=True)
+class AssistantConfig:
+    """Spoken replies and session limits for the always-running assistant."""
+
+    voice_replies: bool
+    voice: str
+    voice_rate: int
+    answer_timeout_s: float
+    idle_timeout_min: float
+
+
+@dataclass(frozen=True)
 class Config:
     """Top-level Ultron configuration."""
 
@@ -102,9 +124,13 @@ class Config:
     executor: ExecutorConfig
     audio: AudioConfig
     stt: STTConfig
+    assistant: AssistantConfig
     apps: Mapping[str, AppEntry] = field(default_factory=lambda: MappingProxyType({}))
+    sites: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
+        if not isinstance(self.sites, MappingProxyType):
+            object.__setattr__(self, "sites", MappingProxyType(dict(self.sites)))
         if not isinstance(self.apps, MappingProxyType):
             object.__setattr__(self, "apps", MappingProxyType(dict(self.apps)))
 
@@ -222,6 +248,39 @@ def _parse_apps(apps_table: dict[str, Any]) -> Mapping[str, AppEntry]:
     return MappingProxyType(parsed)
 
 
+def _parse_sites(sites_table: dict[str, Any]) -> Mapping[str, str]:
+    parsed: dict[str, str] = {}
+    for name in sites_table:
+        if not name.strip():
+            raise ConfigError("Site name in [sites] must be a non-empty string")
+        url = _require_non_empty_str(sites_table, "[sites]", name)
+        if not url.startswith("https://") or any(ch.isspace() for ch in url):
+            raise ConfigError(f"[sites].{name} must be an https:// address")
+        parsed[name] = url
+    return MappingProxyType(parsed)
+
+
+def _parse_assistant(table: dict[str, Any]) -> AssistantConfig:
+    rate = table["voice_rate"]
+    if isinstance(rate, bool) or not isinstance(rate, int):
+        raise ConfigError(
+            f"Invalid type for [assistant].voice_rate: expected int, got {type(rate).__name__}"
+        )
+    if not -10 <= rate <= 10:
+        raise ConfigError("[assistant].voice_rate must be between -10 and 10")
+    return AssistantConfig(
+        voice_replies=_require_bool(table, "[assistant]", "voice_replies"),
+        voice=_require_non_empty_str(table, "[assistant]", "voice"),
+        voice_rate=rate,
+        answer_timeout_s=_require_positive_float(
+            table, "[assistant]", "answer_timeout_s"
+        ),
+        idle_timeout_min=_require_positive_float(
+            table, "[assistant]", "idle_timeout_min"
+        ),
+    )
+
+
 def load_config(path: Path) -> Config:
     """Load and validate configuration from a TOML file."""
     config_path = Path(path)
@@ -248,6 +307,8 @@ def load_config(path: Path) -> Config:
     apps_table = _validate_table(raw, "apps", None)
     audio_table = _validate_table(raw, "audio", _EXPECTED_AUDIO_KEYS)
     stt_table = _validate_table(raw, "stt", _EXPECTED_STT_KEYS)
+    sites_table = _validate_table(raw, "sites", None)
+    assistant_table = _validate_table(raw, "assistant", _EXPECTED_ASSISTANT_KEYS)
 
     log_level = _require_non_empty_str(app_table, "[app]", "log_level")
     if log_level not in _VALID_LOG_LEVELS:
@@ -300,11 +361,18 @@ def load_config(path: Path) -> Config:
         models_dir=_require_non_empty_str(stt_table, "[stt]", "models_dir"),
     )
 
+    sites_cfg = _parse_sites(sites_table)
+    clashes = sorted(set(sites_cfg) & set(apps_cfg))
+    if clashes:
+        raise ConfigError(f"Name(s) in both [apps] and [sites]: {', '.join(clashes)}")
+
     return Config(
         app=AppConfig(log_level=log_level),
         telemetry=TelemetryConfig(log_dir=log_dir, latency_file=latency_file),
         executor=executor_cfg,
         audio=audio_cfg,
         stt=stt_cfg,
+        assistant=_parse_assistant(assistant_table),
         apps=apps_cfg,
+        sites=sites_cfg,
     )

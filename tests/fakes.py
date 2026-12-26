@@ -40,6 +40,12 @@ class FakeBackend:
     def open_url(self, url: str) -> None:
         self._record("open_url", url)
 
+    def window(self, command: str) -> None:
+        self._record("window", command)
+
+    def lock(self) -> None:
+        self._record("lock")
+
     def foreground_title(self) -> str:
         self._record("foreground_title")
         if not self._titles:

@@ -9,7 +9,10 @@ from ultron.actions import Action, ActionError, ActionType, parse_action, safe_p
 
 _FILLERS: tuple[str, ...] = (
     "hey ultron",
+    "okay ultron",
+    "ok ultron",
     "could you",
+    "would you",
     "can you",
     "ultron",
     "please",
@@ -28,7 +31,7 @@ _NEGATION_PREFIXES: tuple[str, ...] = (
 
 _CONTRACTION_APOSTROPHE_RE = re.compile(r"(?<=\w)['\u2019](?=\w)")
 _LEADING_FILLER_RE = re.compile(
-    r"^(?:hey[\s,]+ultron|could\s+you|can\s+you|ultron|please|um|uh)(?:[\s,;:.!?-]+|$)",
+    r"^(?:(?:hey|okay|ok)[\s,]+ultron|could\s+you|would\s+you|can\s+you|ultron|please|um|uh)(?:[\s,;:.!?-]+|$)",
     re.IGNORECASE,
 )
 _TYPE_CMD_RE = re.compile(r"^type\s+(.+)$", re.IGNORECASE | re.DOTALL)
@@ -119,7 +122,8 @@ def normalize(text: str) -> str:
     return _strip_edge_fillers(normalized)
 
 
-def _strip_leading_fillers(original: str) -> str:
+def strip_leading_fillers(original: str) -> str:
+    """Drop "hey Ultron", "please" and similar openings, keeping the original case."""
     rest = original.lstrip()
     while rest:
         match = _LEADING_FILLER_RE.match(rest)
@@ -137,7 +141,7 @@ def _strip_one_trailing_dot(text: str) -> str:
 
 
 def _extract_type_text(original: str) -> str | None:
-    rest = _strip_leading_fillers(original)
+    rest = strip_leading_fillers(original)
     cmd_match = _TYPE_CMD_RE.match(rest)
     if not cmd_match:
         return None
@@ -149,7 +153,7 @@ def _extract_youtube_query(
     pattern: re.Pattern[str],
     fallback: str,
 ) -> str:
-    rest = _strip_one_trailing_dot(_strip_leading_fillers(original))
+    rest = _strip_one_trailing_dot(strip_leading_fillers(original))
     match = pattern.match(rest)
     if match:
         extracted = match.group(1).strip()

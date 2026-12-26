@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from ultron.actions import Action, ActionType
+from ultron.actions import ASSISTANT_KINDS, Action, ActionType
 from ultron.config import Config, load_config
 from ultron.router import RuleRouter
 from ultron.win_backend import WindowsBackend
@@ -47,6 +47,11 @@ class RequireAnyWindow:
 
 
 @dataclass(frozen=True)
+class RequireClosableWindow:
+    """Verify the window in focus is a normal app: not the desktop, not a terminal."""
+
+
+@dataclass(frozen=True)
 class Hotkey:
     """Press a chord of keys."""
 
@@ -67,6 +72,18 @@ class OpenUrl:
     url: str
 
 
+@dataclass(frozen=True)
+class WindowCommand:
+    """Minimize, maximize or politely close the window in focus."""
+
+    command: str
+
+
+@dataclass(frozen=True)
+class LockPC:
+    """Show the Windows lock screen."""
+
+
 Step = (
     Launch
     | WaitForeground
@@ -75,7 +92,29 @@ Step = (
     | Hotkey
     | TypeText
     | OpenUrl
+    | RequireClosableWindow
+    | WindowCommand
+    | LockPC
 )
+
+_VOLUME_TAPS = 5  # Windows moves the volume 2% per tap, so this is 10%.
+_VOLUME_KEYS = {"up": "media_volume_up", "down": "media_volume_down"}
+_MEDIA_KEYS = {
+    "play_pause": "media_play_pause",
+    "stop": "media_stop",
+    "next": "media_next",
+    "previous": "media_previous",
+}
+_EDIT_KEYS: dict[str, tuple[str, ...]] = {
+    "copy": ("ctrl", "c"),
+    "paste": ("ctrl", "v"),
+    "undo": ("ctrl", "z"),
+    "redo": ("ctrl", "y"),
+    "select_all": ("ctrl", "a"),
+    "save": ("ctrl", "s"),
+    "enter": ("enter",),
+}
+_DESKTOP_TITLE = "program manager"
 
 
 def plan(action: Action, config: Config) -> list[Step]:
@@ -102,6 +141,47 @@ def plan(action: Action, config: Config) -> list[Step]:
             OpenUrl(f"https://www.youtube.com/results?search_query={encoded_query}")
         ]
 
+    if action.kind is ActionType.WEB_SEARCH:
+        encoded_query = urllib.parse.quote_plus(action.args["query"])
+        return [OpenUrl(f"https://www.google.com/search?q={encoded_query}")]
+
+    if action.kind is ActionType.OPEN_SITE:
+        site = action.args["site"]
+        if site not in config.sites:
+            raise ExecError(f"site not allowed: {site}")
+        return [OpenUrl(config.sites[site])]
+
+    if action.kind is ActionType.VOLUME:
+        change = action.args["change"]
+        if change == "mute":
+            return [Hotkey(("media_volume_mute",))]
+        return [Hotkey((_VOLUME_KEYS[change],))] * _VOLUME_TAPS
+
+    if action.kind is ActionType.MEDIA:
+        return [Hotkey((_MEDIA_KEYS[action.args["control"]],))]
+
+    if action.kind is ActionType.SCROLL:
+        return [RequireAnyWindow(), Hotkey((f"page_{action.args['direction']}",))]
+
+    if action.kind is ActionType.EDIT:
+        return [RequireAnyWindow(), Hotkey(_EDIT_KEYS[action.args["command"]])]
+
+    if action.kind is ActionType.WINDOW:
+        command = action.args["command"]
+        if command == "show_desktop":
+            return [Hotkey(("win", "d"))]
+        if command == "switch":
+            return [Hotkey(("alt", "tab"))]
+        if command == "close":
+            return [RequireClosableWindow(), WindowCommand("close")]
+        return [WindowCommand(command)]
+
+    if action.kind is ActionType.SCREENSHOT:
+        return [Hotkey(("win", "print_screen"))]
+
+    if action.kind is ActionType.LOCK_PC:
+        return [LockPC()]
+
     return []
 
 
@@ -115,6 +195,10 @@ class OSBackend(Protocol):
     def type_text(self, text: str) -> None: ...
 
     def open_url(self, url: str) -> None: ...
+
+    def window(self, command: str) -> None: ...
+
+    def lock(self) -> None: ...
 
     def foreground_title(self) -> str: ...
 
@@ -190,6 +274,22 @@ class Executor:
         if isinstance(step, OpenUrl):
             self._backend.open_url(step.url)
             return None
+        if isinstance(step, WindowCommand):
+            self._backend.window(step.command)
+            return None
+        if isinstance(step, LockPC):
+            self._backend.lock()
+            return None
+        if isinstance(step, RequireClosableWindow):
+            title = self._backend.foreground_title().strip().lower()
+            if not title or title == _DESKTOP_TITLE:
+                return ("failed", "no window in focus")
+            proc = self._backend.foreground_process().strip().lower()
+            if not proc or proc in {
+                p.lower() for p in self._config.executor.no_type_processes
+            }:
+                return ("failed", "closing a terminal is blocked")
+            return None
         if isinstance(step, RequireBrowser):
             proc = self._backend.foreground_process().strip().lower()
             allowed = {p.lower() for p in self._config.executor.browser_processes}
@@ -222,6 +322,13 @@ class Executor:
                 plan=[],
                 steps_run=0,
                 detail=action.args.get("reason", "none"),
+            )
+        if action.kind in ASSISTANT_KINDS:
+            return ExecResult(
+                status="skipped",
+                plan=[],
+                steps_run=0,
+                detail="answered by the assistant",
             )
 
         try:
@@ -290,6 +397,12 @@ class _DryRunOnlyBackend:
 
     def open_url(self, url: str) -> None:
         raise AssertionError("dry-run CLI must never call open_url")
+
+    def window(self, command: str) -> None:
+        raise AssertionError("dry-run CLI must never call window")
+
+    def lock(self) -> None:
+        raise AssertionError("dry-run CLI must never call lock")
 
     def foreground_title(self) -> str:
         raise AssertionError("dry-run CLI must never call foreground_title")

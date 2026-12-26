@@ -221,7 +221,11 @@ class PTTWorker:
         on_clip: Callable[[NDArray[np.int16]], None] | None = None,
         on_cancel: Callable[[], None] | None = None,
         ignore_idle_cancel: bool = False,
+        on_press: Callable[[], None] | None = None,
+        on_error: Callable[[Exception], None] | None = None,
     ) -> None:
+        self._on_press = on_press
+        self._on_error = on_error
         self._ptt = ptt
         self._queue = event_queue
         self._on_clip = on_clip
@@ -231,6 +235,8 @@ class PTTWorker:
 
     def _handle_event(self, event: str) -> None:
         if event == "press":
+            if self._on_press is not None:
+                self._on_press()
             self._ptt.press()
             return
         if event == "release":
@@ -254,6 +260,11 @@ class PTTWorker:
                 if event is None:
                     return
                 self._handle_event(event)
+            except Exception as exc:  # noqa: BLE001 - one mic error must not end the thread
+                if self._on_error is not None:
+                    self._on_error(exc)
+                else:
+                    print(f"Microphone error: {exc}", file=sys.stderr)
             finally:
                 self._queue.task_done()
 

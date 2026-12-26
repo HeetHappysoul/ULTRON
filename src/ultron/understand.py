@@ -1,0 +1,661 @@
+"""Work out what a spoken sentence means, on top of the strict rule router.
+
+The order matters. Exact phrases win, then sentences with free text (search, timer,
+open), then two commands joined by "and", and only then close matches. A close match
+never runs a risky action on its own: it comes back as status "ask".
+"""
+
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+
+from ultron.actions import Action, ActionType, parse_action, safe_parse
+from ultron.config import Config
+from ultron.durations import parse_duration
+from ultron.router import RuleRouter, normalize, strip_leading_fillers
+
+RUN_SCORE = 0.84
+ASK_SCORE = 0.72
+_CLEAR_LEAD = 0.05
+_MAX_STEPS = 3
+
+# Each phrase is compared after dropping small words, so "turn volume down" also
+# covers "turn the volume down please".
+_PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
+    ({"action": "new_tab"}, ("new tab", "open new tab", "open another tab")),
+    ({"action": "close_tab"}, ("close tab", "close current tab")),
+    (
+        {"action": "volume", "change": "up"},
+        (
+            "volume up",
+            "turn up volume",
+            "turn volume up",
+            "increase volume",
+            "raise volume",
+            "turn it up",
+            "louder",
+            "make it louder",
+            "sound up",
+            "turn up sound",
+            "turn sound up",
+        ),
+    ),
+    (
+        {"action": "volume", "change": "down"},
+        (
+            "volume down",
+            "turn down volume",
+            "turn volume down",
+            "decrease volume",
+            "lower volume",
+            "reduce volume",
+            "turn it down",
+            "quieter",
+            "make it quieter",
+            "sound down",
+            "turn down sound",
+            "turn sound down",
+        ),
+    ),
+    (
+        {"action": "volume", "change": "mute"},
+        (
+            "mute",
+            "unmute",
+            "mute sound",
+            "unmute sound",
+            "mute volume",
+            "unmute volume",
+            "mute computer",
+            "unmute computer",
+            "turn off sound",
+        ),
+    ),
+    (
+        {"action": "media", "control": "play_pause"},
+        (
+            "pause",
+            "resume",
+            "play music",
+            "pause music",
+            "resume music",
+            "pause song",
+            "resume song",
+            "play song",
+            "pause video",
+            "resume video",
+            "play video",
+            "continue playing",
+            "unpause",
+        ),
+    ),
+    (
+        {"action": "media", "control": "stop"},
+        ("stop music", "stop song", "stop playing", "stop video", "stop playback"),
+    ),
+    (
+        {"action": "media", "control": "next"},
+        (
+            "next song",
+            "next track",
+            "skip song",
+            "skip track",
+            "play next song",
+            "next video",
+            "skip to next song",
+            "go to next song",
+        ),
+    ),
+    (
+        {"action": "media", "control": "previous"},
+        (
+            "previous song",
+            "previous track",
+            "last song",
+            "play previous song",
+            "go back to previous song",
+            "go back to last song",
+            "go to previous song",
+            "previous video",
+        ),
+    ),
+    ({"action": "scroll", "direction": "down"}, ("scroll down", "page down")),
+    ({"action": "scroll", "direction": "up"}, ("scroll up", "page up")),
+    (
+        {"action": "window", "command": "minimize"},
+        ("minimize", "minimise", "minimize window", "minimise window"),
+    ),
+    (
+        {"action": "window", "command": "maximize"},
+        (
+            "maximize",
+            "maximise",
+            "maximize window",
+            "maximise window",
+            "make window bigger",
+            "full size window",
+        ),
+    ),
+    (
+        {"action": "window", "command": "close"},
+        ("close window", "close app", "close program", "close application"),
+    ),
+    (
+        {"action": "window", "command": "switch"},
+        (
+            "switch window",
+            "switch windows",
+            "switch app",
+            "switch apps",
+            "next window",
+            "previous window",
+            "go to previous window",
+        ),
+    ),
+    (
+        {"action": "window", "command": "show_desktop"},
+        (
+            "show desktop",
+            "go to desktop",
+            "minimize everything",
+            "hide everything",
+            "minimize all windows",
+            "hide all windows",
+        ),
+    ),
+    ({"action": "edit", "command": "copy"}, ("copy", "copy text", "copy selection")),
+    ({"action": "edit", "command": "paste"}, ("paste", "paste text", "paste here")),
+    ({"action": "edit", "command": "undo"}, ("undo", "undo last change")),
+    ({"action": "edit", "command": "redo"}, ("redo", "redo last change")),
+    ({"action": "edit", "command": "select_all"}, ("select all", "select everything")),
+    (
+        {"action": "edit", "command": "save"},
+        ("save", "save file", "save document", "save my work"),
+    ),
+    ({"action": "edit", "command": "enter"}, ("press enter", "hit enter")),
+    (
+        {"action": "screenshot"},
+        (
+            "screenshot",
+            "take screenshot",
+            "capture screen",
+            "take screen shot",
+            "take picture of screen",
+        ),
+    ),
+    (
+        {"action": "lock_pc"},
+        ("lock computer", "lock pc", "lock screen", "lock laptop", "lock windows"),
+    ),
+    (
+        {"action": "tell", "topic": "time"},
+        (
+            "what time is it",
+            "what is the time",
+            "tell me the time",
+            "current time",
+            "time",
+            "what is the time now",
+            "do you know what time it is",
+        ),
+    ),
+    (
+        {"action": "tell", "topic": "date"},
+        (
+            "what is the date",
+            "what is the date today",
+            "what is todays date",
+            "what day is it",
+            "what day is it today",
+            "todays date",
+            "what is today",
+            "tell me the date",
+            "date",
+            "what day is today",
+        ),
+    ),
+    (
+        {"action": "tell", "topic": "battery"},
+        (
+            "battery",
+            "battery level",
+            "battery status",
+            "how much battery is left",
+            "how much battery do i have",
+            "how much battery do i have left",
+            "what is my battery level",
+            "what is the battery",
+            "check battery",
+            "battery percentage",
+            "what is my battery percentage",
+            "how much charge is left",
+            "is my laptop charging",
+            "is it charging",
+        ),
+    ),
+    (
+        {"action": "tell", "topic": "timer"},
+        (
+            "how long is left",
+            "how much time is left",
+            "how long left on timer",
+            "how much time is left on timer",
+            "how long is left on timer",
+            "check timer",
+            "timer status",
+        ),
+    ),
+    (
+        {"action": "cancel_timer"},
+        (
+            "cancel timer",
+            "stop timer",
+            "delete timer",
+            "clear timer",
+            "cancel timers",
+            "cancel all timers",
+            "cancel reminder",
+        ),
+    ),
+    (
+        {"action": "help"},
+        (
+            "help",
+            "what can you do",
+            "what can i say",
+            "show commands",
+            "list commands",
+            "help me",
+        ),
+    ),
+    (
+        {"action": "repeat"},
+        (
+            "repeat",
+            "repeat that",
+            "say that again",
+            "say it again",
+            "what did you say",
+            "come again",
+        ),
+    ),
+    (
+        {"action": "exit"},
+        ("goodbye", "good bye", "bye", "stop listening", "go to sleep", "exit", "quit"),
+    ),
+)
+
+# What people say -> name used in [apps] or [sites] of config.toml.
+_NAME_ALIASES: dict[str, str] = {
+    "google chrome": "chrome",
+    "chrome browser": "chrome",
+    "brave browser": "brave",
+    "calc": "calculator",
+    "note pad": "notepad",
+    "file explorer": "explorer",
+    "files": "explorer",
+    "windows explorer": "explorer",
+    "vs code": "vscode",
+    "v s code": "vscode",
+    "visual studio code": "vscode",
+    "you tube": "youtube",
+    "git hub": "github",
+    "google mail": "gmail",
+}
+
+_SMALL_WORDS = frozenset(
+    [
+        "a",
+        "an",
+        "the",
+        "this",
+        "that",
+        "these",
+        "my",
+        "me",
+        "it",
+        "please",
+        "now",
+        "just",
+        "some",
+        "right",
+        "current",
+    ]
+)
+# A sentence with one of these is never "close to" a command. "Delete everything" is
+# one letter pattern away from "select everything", and must not run it.
+_NEVER_GUESS = frozenset(
+    [
+        "delete",
+        "erase",
+        "remove",
+        "format",
+        "uninstall",
+        "shut",
+        "shutdown",
+        "restart",
+        "reboot",
+        "send",
+        "buy",
+        "pay",
+        "dont",
+        "never",
+    ]
+)
+_TAKEN_BACK = (
+    " never mind",
+    " nevermind",
+    " cancel that",
+    " forget it",
+    " dont do that",
+)
+_OPEN_RE = re.compile(r"^(open up|open|launch|start|run|go to|visit) (.+)$")
+_NAME_TRIM_RE = re.compile(
+    r"^(?:(?:the|my|a) )?(.+?)(?: (?:app|application|website|site|page|com|dot com))?$"
+)
+_JOIN_RE = re.compile(
+    r"[\s,;.!?]+(?:and\s+then|and|then)\s+|[,;.!?]+\s+", re.IGNORECASE
+)
+_TIMER_RES = (
+    re.compile(
+        r"^(?:(?:set|start|create|make) )?(?:me )?(?:a |an |another |the )?"
+        r"timer (?:for |of )?(?P<time>.+)$"
+    ),
+    re.compile(
+        r"^(?:(?:set|start|create|make) )(?:me )?(?:a |an |another )?(?P<time>.+) timer$"
+    ),
+    re.compile(r"^(?P<time>.+) timer$"),
+    re.compile(r"^remind me in (?P<time>.+?) to (?P<label>.+)$"),
+    re.compile(r"^remind me to (?P<label>.+) in (?P<time>.+)$"),
+    re.compile(r"^remind me in (?P<time>.+)$"),
+    re.compile(r"^wake me(?: up)? in (?P<time>.+)$"),
+)
+_TIMER_START_RE = re.compile(
+    r"^(?:(?:set|start|create|make) (?:me )?(?:a |an |another |the )?timer|remind me)\b"
+)
+_SEARCH_RES = (
+    (r"search\s+(?:for\s+)?(?P<q>.+?)\s+on\s+youtube", "search_youtube"),
+    (
+        r"search\s+(?:the\s+)?(?:web|internet|net|online|google)\s+for\s+(?P<q>.+)",
+        "web_search",
+    ),
+    (
+        r"search\s+(?:online\s+)?for\s+(?P<q>.+?)(?:\s+on\s+google|\s+online)?",
+        "web_search",
+    ),
+    (r"google\s+(?!(?:chrome|mail)\b)(?:for\s+)?(?P<q>.+)", "web_search"),
+    (r"look\s+up\s+(?P<q>.+)", "web_search"),
+)
+_SEARCH_PATTERNS = tuple(
+    (re.compile(rf"^{pattern}$", re.IGNORECASE), action)
+    for pattern, action in _SEARCH_RES
+)
+
+_YES = frozenset(
+    [
+        "yes",
+        "yeah",
+        "yep",
+        "yup",
+        "sure",
+        "ok",
+        "okay",
+        "correct",
+        "right",
+        "confirm",
+        "confirmed",
+        "absolutely",
+    ]
+) | {"do it", "go ahead", "yes please", "please do", "of course"}
+_NO = frozenset(["no", "nope", "nah", "cancel", "stop", "dont", "wrong"]) | {
+    "never mind",
+    "do not",
+    "no thanks",
+    "forget it",
+    "leave it",
+}
+
+
+@dataclass(frozen=True)
+class Understanding:
+    """What Ultron thinks was meant.
+
+    status is one of: ok, ask, refused, empty, unknown, unknown_name, unclear_time.
+    """
+
+    status: str
+    actions: tuple[Action, ...] = ()
+    rule: str = ""
+    name: str = ""
+
+
+def _canon(norm: str) -> str:
+    text = f" {norm} ".replace(" what is ", " whats ").replace(" for me ", " ")
+    text = text.replace(" thank you ", " ").replace(" thanks ", " ")
+    return " ".join(word for word in text.split() if word not in _SMALL_WORDS)
+
+
+def _similar(left: str, right: str) -> float:
+    return SequenceMatcher(None, left, right, autojunk=False).ratio()
+
+
+def is_risky(action: Action) -> bool:
+    """Actions that could lose work, change a document or send something by mistake."""
+    if action.kind in (ActionType.CLOSE_TAB, ActionType.LOCK_PC, ActionType.EXIT):
+        return True
+    if action.kind is ActionType.WINDOW:
+        return action.args["command"] == "close"
+    return action.kind is ActionType.EDIT
+
+
+def _always_ask(action: Action) -> bool:
+    return action.kind is ActionType.WINDOW and action.args["command"] == "close"
+
+
+def parse_answer(text: str) -> bool | None:
+    """Read a yes/no answer. None means it was neither."""
+    words = re.sub(r"[^\w\s]", "", text.lower().replace("’", "'")).split()
+    if words[:1] == ["ultron"]:
+        words = words[1:]
+    phrase = " ".join(words)
+    # "No" is checked first, so "no, do it later" is never read as a yes.
+    if phrase in _NO or words[:1] in (["no"], ["dont"], ["nope"]):
+        return False
+    if phrase in _YES or (words[:1] in (["yes"], ["yeah"]) and not _NO & set(words)):
+        return True
+    return None
+
+
+class Understander:
+    """Turn one utterance into validated actions, a question, or a clear refusal."""
+
+    def __init__(self, apps: Iterable[str], sites: Iterable[str] = ()) -> None:
+        self._router = RuleRouter()
+        self._phrases: dict[str, Action] = {}
+        for payload, phrases in _PHRASES:
+            action = parse_action(dict(payload))
+            for phrase in phrases:
+                self._phrases[_canon(normalize(phrase))] = action
+        self._names: dict[str, Action] = {}
+        for app in apps:
+            self._names[normalize(app)] = parse_action(
+                {"action": "open_app", "app": app}
+            )
+        for site in sites:
+            self._names[normalize(site)] = parse_action(
+                {"action": "open_site", "site": site}
+            )
+        for alias, target in _NAME_ALIASES.items():
+            if target in self._names:
+                self._names.setdefault(alias, self._names[target])
+
+    @classmethod
+    def from_config(cls, config: Config) -> "Understander":
+        """Build from the [apps] and [sites] tables."""
+        return cls(config.apps, config.sites)
+
+    def understand(self, text: str) -> Understanding:
+        """Understand a whole utterance, which may hold up to three commands."""
+        norm = normalize(text)
+        if not norm:
+            return Understanding("empty", rule="empty")
+
+        result = self._exact(text, norm)
+        if result is None and norm.endswith(_TAKEN_BACK):
+            result = Understanding("refused", rule="taken back")
+        if result is None:
+            result = self._joined(text, close=False)
+        if result is None:
+            result = self._close(norm)
+        if result is None:
+            result = self._joined(text, close=True)
+        if result is None:
+            result = self._explain(norm)
+        if result.status == "ok" and any(_always_ask(a) for a in result.actions):
+            return Understanding("ask", result.actions, result.rule)
+        return result
+
+    def _exact(self, text: str, norm: str) -> Understanding | None:
+        phrase = _canon(norm)
+        action = self._phrases.get(phrase)
+        if action is not None:
+            return Understanding("ok", (action,), phrase)
+
+        routed = self._router.route(text)
+        if routed.action is not None:
+            return self._from_router(routed.action, routed.matched_rule or "")
+
+        for finder in (self._search, self._timer, self._open):
+            found = finder(text, norm)
+            if found is not None:
+                return found
+        return None
+
+    def _from_router(self, action: Action, rule: str) -> Understanding:
+        if action.kind is ActionType.NONE:
+            refused = action.args.get("reason") == "negation"
+            return Understanding("refused" if refused else "unknown", rule=rule)
+        if action.kind is ActionType.OPEN_APP and action not in self._names.values():
+            return Understanding("unknown_name", rule=rule, name=action.args["app"])
+        return Understanding("ok", (action,), rule)
+
+    def _search(self, text: str, norm: str) -> Understanding | None:
+        original = strip_leading_fillers(text).strip().rstrip(".?! ")
+        for candidate in (original, norm):
+            for pattern, kind in _SEARCH_PATTERNS:
+                match = pattern.match(candidate)
+                if match:
+                    action = safe_parse({"action": kind, "query": match["q"]})
+                    return self._from_router(action, f"{kind} <query>")
+        return None
+
+    def _timer(self, _text: str, norm: str) -> Understanding | None:
+        for pattern in _TIMER_RES:
+            match = pattern.match(norm)
+            seconds = parse_duration(match["time"]) if match else None
+            if match is None or seconds is None:
+                continue
+            payload = {"action": "set_timer", "seconds": str(seconds)}
+            label = match.groupdict().get("label")
+            if label:
+                payload["label"] = label
+            action = safe_parse(payload)
+            if action.kind is not ActionType.NONE:
+                return Understanding("ok", (action,), "timer <time>")
+        return None
+
+    def _open(self, _text: str, norm: str) -> Understanding | None:
+        match = _OPEN_RE.match(norm)
+        if not match:
+            return None
+        actions: list[Action] = []
+        for name in match[2].split(" and "):
+            action = self._names.get(_trim_name(name))
+            if action is None:
+                return None
+            actions.append(action)
+        if len(actions) > _MAX_STEPS:
+            return None
+        return Understanding("ok", tuple(actions), "open <name>")
+
+    def _joined(self, text: str, *, close: bool) -> Understanding | None:
+        """Split "A and B" only where both sides are commands on their own."""
+        text = strip_leading_fillers(text)
+        for join in _JOIN_RE.finditer(text):
+            left_text, right_text = text[: join.start()], text[join.end() :]
+            left = self._part(left_text, close=close)
+            if left is None:
+                continue
+            right = self._part(right_text, close=close) or self._joined(
+                right_text, close=close
+            )
+            if right is None:
+                continue
+            for part in (left, right):
+                if part.status == "refused":
+                    return part
+            actions = left.actions + right.actions
+            if len(actions) > _MAX_STEPS:
+                return None
+            status = "ask" if "ask" in (left.status, right.status) else "ok"
+            return Understanding(status, actions, f"{left.rule} + {right.rule}")
+        return None
+
+    def _part(self, text: str, *, close: bool) -> Understanding | None:
+        norm = normalize(text)
+        if not norm:
+            return None
+        result = self._exact(text, norm)
+        if result is None and close:
+            result = self._close(norm)
+        if result is not None and result.status in ("ok", "ask", "refused"):
+            return result
+        return None
+
+    def _close(self, norm: str) -> Understanding | None:
+        """Find a near match for a misheard phrase, or None if nothing is near."""
+        if _NEVER_GUESS & set(norm.split()):
+            return None
+        phrase = _canon(norm)
+        opening = _OPEN_RE.match(norm)
+        if opening:
+            # Compare names only. The shared word "open" would inflate every score.
+            named = self._best(_trim_name(opening[2]), self._names)
+            if named is not None:
+                return named
+        return self._best(phrase, self._phrases)
+
+    @staticmethod
+    def _best(phrase: str, choices: Mapping[str, Action]) -> Understanding | None:
+        size = len(phrase.split())
+        ranked: list[tuple[float, str, Action]] = []
+        for known, action in choices.items():
+            if abs(len(known.split()) - size) <= 1:
+                ranked.append((_similar(phrase, known), known, action))
+        if not ranked:
+            return None
+        ranked.sort(key=lambda item: item[0], reverse=True)
+        score, known, action = ranked[0]
+        if score < ASK_SCORE:
+            return None
+        rival = next((item[0] for item in ranked if item[2] != action), 0.0)
+        clear = score >= RUN_SCORE and score - rival >= _CLEAR_LEAD
+        status = "ok" if clear and not is_risky(action) else "ask"
+        return Understanding(status, (action,), f"close to: {known}")
+
+    def _explain(self, norm: str) -> Understanding:
+        """Say why nothing matched, when the reason is clear."""
+        if _TIMER_START_RE.match(norm):
+            return Understanding("unclear_time", rule="timer <time>")
+        opening = _OPEN_RE.match(norm)
+        if opening and opening[1] in ("open", "open up", "launch"):
+            name = _trim_name(opening[2])
+            if len(name.split()) <= 2:
+                return Understanding("unknown_name", rule="open <name>", name=name)
+        return Understanding("unknown")
+
+
+def _trim_name(name: str) -> str:
+    match = _NAME_TRIM_RE.match(name.strip())
+    return match[1] if match else name

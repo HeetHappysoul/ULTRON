@@ -1,0 +1,338 @@
+"""The conversation: understand a sentence, act on it, and choose the reply.
+
+There is no microphone, keyboard or speaker in this file, so every conversation can
+be tested as plain text.
+"""
+
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+
+from ultron.actions import ASSISTANT_KINDS, Action, ActionType
+from ultron.config import Config
+from ultron.durations import say_duration
+from ultron.executor import Executor
+from ultron.timers import Timer, TimerBoard
+from ultron.understand import Understander, parse_answer
+from ultron.wake import after_wake_word
+
+_DISPLAY_NAMES = {
+    "vscode": "VS Code",
+    "explorer": "File Explorer",
+    "youtube": "YouTube",
+    "github": "GitHub",
+}
+
+# You can see or hear these happen, so speaking as well would only get in the way.
+_QUIET_KINDS = frozenset(
+    {
+        ActionType.VOLUME,
+        ActionType.MEDIA,
+        ActionType.SCROLL,
+        ActionType.EDIT,
+        ActionType.WINDOW,
+        ActionType.TYPE_TEXT,
+        ActionType.NEW_TAB,
+        ActionType.CLOSE_TAB,
+    }
+)
+
+_FAILURES = {
+    "no browser in focus": "Click on your browser first, then ask me again.",
+    "no window in focus": "There's no window in front to do that in.",
+    "typing into a terminal is blocked": (
+        "I don't type into terminals, because the text could run as a command."
+    ),
+    "closing a terminal is blocked": (
+        "I don't close terminals. I might be running in that one."
+    ),
+}
+
+HELP_TEXT = (
+    "You can ask me to open an app or a website, search the web or YouTube, type for "
+    "you, change the volume, control music, scroll, manage windows and tabs, take a "
+    "screenshot, set a timer, or tell you the time, date or battery."
+)
+
+Battery = tuple[int, bool]
+
+
+@dataclass(frozen=True)
+class Reply:
+    """What to tell the user after one utterance."""
+
+    text: str
+    status: str
+    speak: bool = True
+    actions: tuple[Action, ...] = ()
+    end: bool = False
+
+
+def read_battery() -> Battery | None:
+    """Return (percent, plugged in), or None on a PC without a battery."""
+    if sys.platform != "win32":
+        return None
+    import win32api
+
+    power = win32api.GetSystemPowerStatus()
+    percent = int(power["BatteryLifePercent"])
+    return (percent, power["ACLineStatus"] == 1) if 0 <= percent <= 100 else None
+
+
+def display_name(name: str) -> str:
+    """Name of an app or site as it should be read out."""
+    return _DISPLAY_NAMES.get(name, name.title())
+
+
+def describe(action: Action) -> str:
+    """Describe an action so it fits after "I would" or "Should I"."""
+    args = action.args
+    match action.kind:
+        case ActionType.OPEN_APP:
+            return f"open {display_name(args['app'])}"
+        case ActionType.OPEN_SITE:
+            return f"open {display_name(args['site'])}"
+        case ActionType.SEARCH_YOUTUBE:
+            return f"search YouTube for {args['query']}"
+        case ActionType.WEB_SEARCH:
+            return f"search the web for {args['query']}"
+        case ActionType.TYPE_TEXT:
+            return f"type: {args['text']}"
+        case ActionType.NEW_TAB:
+            return "open a new tab"
+        case ActionType.CLOSE_TAB:
+            return "close this tab"
+        case ActionType.VOLUME:
+            if args["change"] == "mute":
+                return "switch mute on or off"
+            return f"turn the volume {args['change']}"
+        case ActionType.MEDIA:
+            return {
+                "play_pause": "play or pause",
+                "stop": "stop the music",
+                "next": "skip to the next track",
+                "previous": "go back a track",
+            }[args["control"]]
+        case ActionType.SCROLL:
+            return f"scroll {args['direction']}"
+        case ActionType.WINDOW:
+            return {
+                "minimize": "minimize this window",
+                "maximize": "maximize this window",
+                "close": "close this window",
+                "switch": "switch windows",
+                "show_desktop": "show the desktop",
+            }[args["command"]]
+        case ActionType.EDIT:
+            return {"select_all": "select everything", "enter": "press Enter"}.get(
+                args["command"], args["command"]
+            )
+        case ActionType.SCREENSHOT:
+            return "take a screenshot"
+        case ActionType.LOCK_PC:
+            return "lock the PC"
+        case ActionType.SET_TIMER:
+            return f"set a timer for {say_duration(int(args['seconds']))}"
+        case ActionType.CANCEL_TIMER:
+            return "cancel your timers"
+        case ActionType.TELL:
+            return f"tell you the {args['topic']}"
+        case ActionType.HELP:
+            return "list what I can do"
+        case ActionType.REPEAT:
+            return "repeat that"
+        case ActionType.EXIT:
+            return "stop listening"
+    return "do nothing"
+
+
+def _finished_text(action: Action) -> str:
+    match action.kind:
+        case ActionType.OPEN_APP:
+            return f"{display_name(action.args['app'])} is open."
+        case ActionType.OPEN_SITE:
+            return f"Opening {display_name(action.args['site'])}."
+        case ActionType.SEARCH_YOUTUBE | ActionType.WEB_SEARCH:
+            return f"Here are the results for {action.args['query']}."
+        case ActionType.SCREENSHOT:
+            return "Screenshot taken."
+        case ActionType.LOCK_PC:
+            return "Locking the PC."
+    return f"Done: {describe(action)}."
+
+
+class Assistant:
+    """Holds one conversation, including a question waiting for a yes or no."""
+
+    def __init__(
+        self,
+        config: Config,
+        executor: Executor,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        now: Callable[[], datetime] = datetime.now,
+        battery: Callable[[], Battery | None] = read_battery,
+    ) -> None:
+        self._executor = executor
+        self._understander = Understander.from_config(config)
+        self._answer_timeout = config.assistant.answer_timeout_s
+        self._clock = clock
+        self._now = now
+        self._battery = battery
+        self.timers = TimerBoard(clock)
+        self._pending: tuple[Action, ...] = ()
+        self._listen_until = 0.0
+        self._last_text = ""
+
+    @property
+    def expecting(self) -> bool:
+        """True while a reply is welcome without the wake word."""
+        return self._clock() < self._listen_until
+
+    def handle(self, text: str) -> Reply:
+        """Handle one utterance and remember the reply for "say that again"."""
+        reply = self._handle(text)
+        if reply.text:
+            self._last_text = reply.text
+        return reply
+
+    def handle_ambient(self, text: str) -> Reply | None:
+        """Handle hands-free speech. None means it was not meant for Ultron."""
+        command = after_wake_word(text)
+        if command is None:
+            if not self.expecting:
+                return None
+            command = text
+        elif not command:
+            self._listen_until = self._clock() + self._answer_timeout
+            return Reply("Yes?", "listening")
+        return self.handle(command)
+
+    def announcements(self) -> list[str]:
+        """Text for every timer that has just finished."""
+        return [self._timer_done(timer) for timer in self.timers.pop_finished()]
+
+    def _handle(self, text: str) -> Reply:
+        pending = self._pending if self.expecting else ()
+        self._pending = ()
+        self._listen_until = 0.0
+        if pending:
+            answer = parse_answer(text)
+            if answer is True:
+                return self._run(pending)
+            if answer is False:
+                return Reply("Okay, I won't.", "declined")
+
+        meant = self._understander.understand(text)
+        match meant.status:
+            case "ok":
+                return self._run(meant.actions)
+            case "ask":
+                self._pending = meant.actions
+                self._listen_until = self._clock() + self._answer_timeout
+                steps = " and ".join(describe(action) for action in meant.actions)
+                return Reply(f"Should I {steps}?", "ask", actions=meant.actions)
+            case "refused":
+                return Reply("Okay, I won't do anything.", "refused", speak=False)
+            case "empty":
+                return Reply("I didn't hear a command.", "empty", speak=False)
+            case "unknown_name":
+                return Reply(
+                    f"I don't have {meant.name} on my list. You can add it to the "
+                    "config file.",
+                    "unknown_name",
+                )
+            case "unclear_time":
+                return Reply(
+                    "For how long? Say something like: set a timer for five minutes.",
+                    "unclear_time",
+                )
+        return Reply("Sorry, I don't know that one. Say help for ideas.", "unknown")
+
+    def _run(self, actions: tuple[Action, ...]) -> Reply:
+        """Run steps in order and stop at the first one that fails."""
+        said: list[str] = []
+        planned: list[str] = []
+        speak = False
+        status = "done"
+        for action in actions:
+            if action.kind in ASSISTANT_KINDS:
+                said.append(self._answer(action))
+                speak = True
+                continue
+            result = self._executor.execute(action)
+            if result.status == "dry_run":
+                planned.append(describe(action))
+                status, speak = "dry_run", True
+            elif result.status == "done":
+                said.append(_finished_text(action))
+                speak = speak or action.kind not in _QUIET_KINDS
+            else:
+                said.append(self._failure_text(action, result.status, result.detail))
+                status, speak = result.status, True
+                break
+        if planned:
+            said.insert(0, f"Practice mode. I would {' and '.join(planned)}.")
+        ended = any(action.kind is ActionType.EXIT for action in actions)
+        return Reply(" ".join(said), status, speak, actions, end=ended)
+
+    @staticmethod
+    def _failure_text(action: Action, status: str, detail: str) -> str:
+        if status == "cancelled":
+            return "Stopped."
+        if detail == "focus timeout" and action.kind is ActionType.OPEN_APP:
+            name = display_name(action.args["app"])
+            return f"I started {name}, but it didn't come to the front."
+        return _FAILURES.get(detail, f"That didn't work: {detail}.")
+
+    def _answer(self, action: Action) -> str:
+        match action.kind:
+            case ActionType.TELL:
+                return self._tell(action.args["topic"])
+            case ActionType.SET_TIMER:
+                seconds = int(action.args["seconds"])
+                label = action.args.get("label", "")
+                if not self.timers.add(seconds, label):
+                    return "You already have ten timers running."
+                if label:
+                    return f"I'll remind you to {label} in {say_duration(seconds)}."
+                return f"Timer set for {say_duration(seconds)}."
+            case ActionType.CANCEL_TIMER:
+                count = self.timers.clear()
+                if not count:
+                    return "No timers are running."
+                return (
+                    "Timer cancelled." if count == 1 else f"{count} timers cancelled."
+                )
+            case ActionType.HELP:
+                return HELP_TEXT
+            case ActionType.REPEAT:
+                return self._last_text or "I haven't said anything yet."
+            case ActionType.EXIT:
+                return "Goodbye."
+        return ""
+
+    def _tell(self, topic: str) -> str:
+        now = self._now()
+        if topic == "time":
+            return f"It's {now.strftime('%I:%M %p').lstrip('0')}."
+        if topic == "date":
+            return f"It's {now:%A}, {now.day} {now:%B %Y}."
+        if topic == "timer":
+            running = self.timers.remaining()
+            if not running:
+                return "No timers are running."
+            return f"{say_duration(running[0][1])} left.".capitalize()
+        battery = self._battery()
+        if battery is None:
+            return "I can't read a battery on this PC."
+        percent, plugged_in = battery
+        return f"Battery is at {percent} percent{', plugged in' if plugged_in else ''}."
+
+    @staticmethod
+    def _timer_done(timer: Timer) -> str:
+        if timer.label:
+            return f"Reminder: {timer.label}."
+        return f"Time's up. Your timer for {say_duration(timer.seconds)} is done."

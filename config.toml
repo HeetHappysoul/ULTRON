@@ -20,6 +20,12 @@ explorer = { target = "explorer.exe", window_title = "File Explorer" }
 vscode = { target = "code", window_title = "Visual Studio Code" }
 brave = { target = "brave", window_title = "Brave" }
 
+[sites]
+youtube = "https://www.youtube.com"
+github = "https://github.com"
+gmail = "https://mail.google.com"
+google = "https://www.google.com"
+
 [audio]
 sample_rate = 16000
 channels = 1
@@ -33,3 +39,10 @@ engine = "moonshine"
 language = "en"
 model_arch = "small_streaming"
 models_dir = "models"
+
+[assistant]
+voice_replies = true
+voice = "default"
+voice_rate = 1
+answer_timeout_s = 10.0
+idle_timeout_min = 60.0
