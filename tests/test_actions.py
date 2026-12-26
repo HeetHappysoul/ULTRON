@@ -14,6 +14,7 @@ def test_action_type_exact_members() -> None:
         "new_tab",
         "close_tab",
         "type_text",
+        "type_in_box",
         "search_youtube",
         "web_search",
         "open_site",
@@ -32,7 +33,7 @@ def test_action_type_exact_members() -> None:
         "exit",
         "none",
     ]
-    assert len(ActionType) == 22
+    assert len(ActionType) == 23
 
 
 @pytest.mark.parametrize(

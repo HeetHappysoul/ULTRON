@@ -4,6 +4,7 @@ import webbrowser
 from typing import Any
 
 from ultron.apps import InstalledApp, WindowInfo, owns_window
+from ultron.boxes import BoxFinder, TextBox
 
 _KEY_ALIASES: dict[str, str] = {
     "control": "ctrl",
@@ -51,6 +52,7 @@ class WindowsBackend:
         self._key_cls = keyboard.Key
         self._key_code_cls = keyboard.KeyCode
         self._controller = keyboard.Controller()
+        self._boxes: BoxFinder | None = None
 
     def _resolve_key(self, name: str) -> Any:
         normalized = name.strip().lower()
@@ -119,6 +121,32 @@ class WindowsBackend:
     def close_window(self, handle: int) -> None:
         """Ask one window to close, the same as clicking X."""
         self._win32gui.PostMessage(handle, self._win32con.WM_CLOSE, 0, 0)
+
+    def foreground_window(self) -> int:
+        """Handle of the window in focus, or 0."""
+        return int(self._win32gui.GetForegroundWindow() or 0)
+
+    def text_boxes(self) -> list[TextBox]:
+        """Text boxes in the window in focus. No other window is searched."""
+        window = self.foreground_window()
+        return self._finder().find(window) if window else []
+
+    def _finder(self) -> BoxFinder:
+        if self._boxes is None:
+            self._boxes = BoxFinder()
+        return self._boxes
+
+    def focus_box(self, key: int) -> None:
+        """Put the cursor in a box from the last text_boxes() call."""
+        self._finder().focus(key)
+
+    def box_has_focus(self, key: int) -> bool:
+        """True when typing would go into this box."""
+        return self._finder().has_focus(key)
+
+    def box_shows(self, key: int, text: str) -> bool | None:
+        """Check that a box contains the text. None if it cannot be read."""
+        return self._finder().shows(key, text)
 
     def _is_app_window(self, hwnd: int) -> bool:
         """A window the user can see: not a tooltip, a dialog or a suspended app."""

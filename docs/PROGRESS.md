@@ -82,3 +82,11 @@
 - Fixed: "close the door" and "open the window a little" no longer offer to close a window. COM is now set up in the main thread even if the voice thread starts first.
 - `ruff check .` clean and `pytest` 464 passed. All earlier voice scores unchanged with 103 installed apps loaded.
 - No new packages and no downloads. Opening a real app was not run by the agent.
+
+## 2026-12-26 | T10 — Type into a named text box
+- Created branch `task/T10-type-into-box` from `task/T09-apps-by-name`. T08, T09 and T10 are not merged.
+- Added `boxes.py`, the `type_in_box` action, and matching executor steps and Windows backend calls.
+- Added `uiautomation==2.0.29` (approved) and created `.venv` in this clone.
+- Fixed while testing: "... in the search box please" typed the whole sentence, and a misheard "write" could offer to press Enter alone.
+- `ruff check .` clean and `pytest` 505 passed. All earlier voice scores unchanged.
+- Typing into a real app was not run by the agent.

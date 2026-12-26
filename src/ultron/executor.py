@@ -12,6 +12,7 @@ from typing import Protocol
 
 from ultron.actions import ASSISTANT_KINDS, Action, ActionType
 from ultron.apps import AppCatalog, InstalledApp, WindowInfo, spoken
+from ultron.boxes import TextBox, pick_boxes
 from ultron.config import Config, load_config
 from ultron.router import RuleRouter
 from ultron.win_backend import WindowsBackend
@@ -102,6 +103,14 @@ class CloseApp:
 
 
 @dataclass(frozen=True)
+class TypeInBox:
+    """Find a text box in the window in front, type into it and check the result."""
+
+    box: str
+    text: str
+
+
+@dataclass(frozen=True)
 class LockPC:
     """Show the Windows lock screen."""
 
@@ -120,6 +129,7 @@ Step = (
     | LaunchInstalled
     | WaitForApp
     | CloseApp
+    | TypeInBox
 )
 
 _VOLUME_TAPS = 5  # Windows moves the volume 2% per tap, so this is 10%.
@@ -139,6 +149,9 @@ _EDIT_KEYS: dict[str, tuple[str, ...]] = {
     "save": ("ctrl", "s"),
     "enter": ("enter",),
 }
+_BOX_WAIT_S = 2.0  # A page that is still loading gets this long to show its boxes.
+_FOCUS_WAIT_S = 1.0
+_MAX_BOX_NAME = 40
 _DESKTOP_TITLE = "program manager"
 _NO_APPS = AppCatalog()
 
@@ -183,6 +196,12 @@ def plan(
 
     if action.kind is ActionType.TYPE_TEXT:
         return [RequireAnyWindow(), TypeText(action.args["text"])]
+
+    if action.kind is ActionType.TYPE_IN_BOX:
+        return [
+            RequireAnyWindow(),
+            TypeInBox(action.args.get("box", ""), action.args["text"]),
+        ]
 
     if action.kind is ActionType.SEARCH_YOUTUBE:
         encoded_query = urllib.parse.quote_plus(action.args["query"])
@@ -257,6 +276,16 @@ class OSBackend(Protocol):
 
     def close_window(self, handle: int) -> None: ...
 
+    def foreground_window(self) -> int: ...
+
+    def text_boxes(self) -> list[TextBox]: ...
+
+    def focus_box(self, key: int) -> None: ...
+
+    def box_has_focus(self, key: int) -> bool: ...
+
+    def box_shows(self, key: int, text: str) -> bool | None: ...
+
     def foreground_title(self) -> str: ...
 
     def foreground_process(self) -> str: ...
@@ -322,8 +351,50 @@ class Executor:
         needle = expected_title.lower()
         return self._poll(lambda: needle in self._backend.foreground_title().lower())
 
-    def _poll(self, is_done: Callable[[], bool]) -> str | None:
-        timeout_s = self._config.executor.focus_timeout_s
+    def _type_in_box(self, step: TypeInBox) -> tuple[str, str] | None:
+        fits: list[TextBox] = []
+
+        def _found() -> bool:
+            fits[:] = pick_boxes(self._backend.text_boxes(), step.box)
+            return bool(fits)
+
+        if self._poll(_found, _BOX_WAIT_S) == "cancelled":
+            return ("cancelled", "cancelled")
+        if not fits:
+            return ("failed", "no such box")
+        if len(fits) > 1:
+            names = dict.fromkeys(box.name.strip()[:_MAX_BOX_NAME] for box in fits)
+            names.pop("", None)
+            return ("failed", f"several boxes: {', '.join(list(names)[:3])}")
+        box = fits[0]
+        if box.is_password:
+            return ("failed", "password box")
+
+        window = self._backend.foreground_window()
+        if not box.focused:
+            self._backend.focus_box(box.key)
+        outcome = self._poll(lambda: self._backend.box_has_focus(box.key), _FOCUS_WAIT_S)
+        if outcome is not None:
+            return ("cancelled" if outcome == "cancelled" else "failed", "box not ready")
+        if not box.focused:
+            # A new address replaces the old one. Elsewhere, add to what is there.
+            self._backend.hotkey("ctrl", "a" if box.is_address else "end")
+
+        failure = self._type_chunked(step.text, window)
+        if failure is not None:
+            return failure
+        self._poll(
+            lambda: self._backend.box_shows(box.key, step.text) is not False, _FOCUS_WAIT_S
+        )
+        if self._backend.box_shows(box.key, step.text) is not True:
+            return ("failed", "text not confirmed")
+        return None
+
+    def _poll(
+        self, is_done: Callable[[], bool], timeout_s: float | None = None
+    ) -> str | None:
+        if timeout_s is None:
+            timeout_s = self._config.executor.focus_timeout_s
         interval_s = self._config.executor.poll_interval_ms / 1000.0
         deadline = self._clock() + timeout_s
         max_polls = max(1, math.ceil(timeout_s / interval_s) + 2)
@@ -341,12 +412,15 @@ class Executor:
 
         return "focus timeout"
 
-    def _type_chunked(self, text: str) -> tuple[str, str] | None:
+    def _type_chunked(self, text: str, window: int = 0) -> tuple[str, str] | None:
+        """Type in small pieces. With a window given, stop if another takes over."""
         if not text:
             return None
         for offset in range(0, len(text), _TYPE_CHUNK_SIZE):
             if offset > 0 and self._cancel_event.is_set():
                 return ("cancelled", "cancelled")
+            if window and self._backend.foreground_window() != window:
+                return ("failed", "window changed")
             self._backend.type_text(text[offset : offset + _TYPE_CHUNK_SIZE])
         return None
 
@@ -376,6 +450,8 @@ class Executor:
             return ("cancelled" if outcome == "cancelled" else "failed", outcome)
         if isinstance(step, CloseApp):
             return self._close_app(step.app)
+        if isinstance(step, TypeInBox):
+            return self._type_in_box(step)
         if isinstance(step, LockPC):
             self._backend.lock()
             return None
@@ -514,6 +590,21 @@ class _DryRunOnlyBackend:
 
     def close_window(self, handle: int) -> None:
         raise AssertionError("dry-run CLI must never call close_window")
+
+    def foreground_window(self) -> int:
+        raise AssertionError("dry-run CLI must never call foreground_window")
+
+    def text_boxes(self) -> list[TextBox]:
+        raise AssertionError("dry-run CLI must never call text_boxes")
+
+    def focus_box(self, key: int) -> None:
+        raise AssertionError("dry-run CLI must never call focus_box")
+
+    def box_has_focus(self, key: int) -> bool:
+        raise AssertionError("dry-run CLI must never call box_has_focus")
+
+    def box_shows(self, key: int, text: str) -> bool | None:
+        raise AssertionError("dry-run CLI must never call box_shows")
 
     def foreground_title(self) -> str:
         raise AssertionError("dry-run CLI must never call foreground_title")

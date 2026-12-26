@@ -12,6 +12,7 @@ from difflib import SequenceMatcher
 
 from ultron.actions import Action, ActionType, parse_action, safe_parse
 from ultron.apps import AppCatalog
+from ultron.boxes import box_words
 from ultron.config import Config
 from ultron.durations import parse_duration
 from ultron.router import RuleRouter, normalize, strip_leading_fillers
@@ -396,6 +397,32 @@ _AROUND_OPEN_RE = re.compile(
 _CLOSE_RE = re.compile(
     r"^(?:close down|close|quit|exit|shut down|shut|end|kill) (?:all )?(.+?)(?: windows?)?$"
 )
+# "Type hello in the search box". The last word must name a box, so that "type see you
+# in the office" is still typed word for word.
+_BOX_KIND = (
+    r"(?:(?:text|input|search)\s?)?(?:box|field|area)|textbox|input(?:\s+tab|\s+bar)?|"
+    r"(?:search|address|url|message|chat)\s+(?:bar|tab)|search"
+)
+_BOX_NAME = rf"(?:the\s+|my\s+|this\s+|that\s+)?(?P<box>(?:\S+\s+){{0,4}}?(?:{_BOX_KIND}))"
+# "Right" is how speech-to-text often spells "write". It is safe here only because the
+# sentence must also name a box.
+_VERB = r"(?:type|write|right|enter|put)"
+_POLITE = r"(?:[\s,]+(?:please|now|for\s+me|thanks|thank\s+you))*"
+_BOX_RES = (
+    re.compile(
+        rf"^{_VERB}\s+(?P<text>.+)\s+(?:in|into|inside|on)\s+{_BOX_NAME}{_POLITE}"
+        r"(?P<enter>[,.]?\s+(?:and|then|and\s+then)\s+(?:press|hit)\s+enter)?"
+        rf"{_POLITE}"
+        r"(?P<undo>[\s,.]+(?:never\s?mind|cancel\s+that|forget\s+it|actually\s+no\b.*))?$",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        rf"^(?:in|into)\s+{_BOX_NAME}[\s,]+{_VERB}\s+(?P<text>.+?)"
+        r"(?P<enter>[,.]?\s+(?:and|then|and\s+then)\s+(?:press|hit)\s+enter)?"
+        r"(?P<undo>[\s,.]+(?:never\s?mind|cancel\s+that|forget\s+it|actually\s+no\b.*))?$",
+        re.IGNORECASE,
+    ),
+)
 _REASON_RE = re.compile(r" (?:because|cause|so that|so i|i want|i need|i have) .+$")
 # Politeness and small talk around a command, removed before matching.
 _LEAD_RE = re.compile(
@@ -612,6 +639,10 @@ class Understander:
         if action is not None:
             return Understanding("ok", (action,), phrase)
 
+        boxed = self._in_box(text)
+        if boxed is not None:
+            return boxed
+
         routed = self._router.route(text)
         if routed.action is not None:
             return self._from_router(routed.action, routed.matched_rule or "")
@@ -629,6 +660,29 @@ class Understander:
         if action.kind is ActionType.OPEN_APP and action not in self._names.values():
             return Understanding("unknown_name", rule=rule, name=action.args["app"])
         return Understanding("ok", (action,), rule)
+
+    def _in_box(self, text: str) -> Understanding | None:
+        original = strip_leading_fillers(text).strip().rstrip(".?! ")
+        for pattern in _BOX_RES:
+            match = pattern.match(original)
+            if match is None:
+                continue
+            if match["undo"]:
+                return Understanding("refused", rule="taken back")
+            payload = {"action": "type_in_box", "text": match["text"].strip(" ,\"“”")}
+            if normalize(match["text"]) in ("it", "this", "that", "something"):
+                return Understanding("unknown", rule="type <text> in <box>")
+            name = box_words(match["box"])
+            if name:
+                payload["box"] = name
+            action = safe_parse(payload)
+            if action.kind is ActionType.NONE:
+                return Understanding("unknown", rule="type <text> in <box>")
+            actions = (action,)
+            if match["enter"]:
+                actions += (parse_action({"action": "edit", "command": "enter"}),)
+            return Understanding("ok", actions, "type <text> in <box>")
+        return None
 
     def _search(self, text: str, norm: str) -> Understanding | None:
         original = strip_leading_fillers(text).strip().rstrip(".?! ")
@@ -794,7 +848,8 @@ class Understander:
         for size in range(len(words) - 1, 1, -1):
             for part in (" ".join(words[-size:]), " ".join(words[:size])):
                 action = self._phrases.get(part)
-                if action is not None:
+                if action is not None and action.args.get("command") != "enter":
+                    # Enter can send a message, so it is never offered as a guess.
                     return Understanding("ask", (action,), f"contains: {part}")
         return None
 

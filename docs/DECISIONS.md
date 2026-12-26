@@ -115,3 +115,23 @@
 ## 2026-12-26 | T09 | Near matches for installed apps always ask
 - **Choice:** Only the apps in `config.toml` can open on a near match. A misheard or shortened name from the longer list becomes a question.
 - **Why:** With about 100 names, a wrong near match is much more likely.
+
+## 2026-12-26 | T10 | Find text boxes with UI Automation, not screenshots
+- **Choice:** Use Windows UI Automation through `uiautomation==2.0.29`, and only for the window in front.
+- **Why:** It gives each box's real name, so no picture-reading model is needed. On this PC, Brave and Chrome showed the text boxes on web pages without any extra setting.
+- **Choice:** Ask for all text boxes in one call, using the package's internal client.
+- **Why:** Walking the screen with the package's normal calls took up to 1.7 s on a web page. One call took about 0.1 s.
+- **Trade-off:** It uses a private part of the package, so the version is pinned.
+
+## 2026-12-26 | T10 | The last word must name a box
+- **Choice:** "Type hello in the search box" looks for a box. "Type see you in the office" is typed word for word.
+- **Why:** Otherwise ordinary sentences with "in the ..." could not be dictated.
+- **Trade-off:** You must say "box", "bar" or "field".
+
+## 2026-12-26 | T10 | The address bar is matched last
+- **Choice:** Try the boxes on the page first, then the browser's address bar.
+- **Why:** Browsers call it "Address and search bar", so "the search box" would fit it on every website.
+
+## 2026-12-26 | T10 | Check while typing and after
+- **Choice:** Refuse password boxes and terminals. Stop if another window comes to the front. Read the box afterwards, and stop before pressing Enter if the text is not there.
+- **Why:** Keys go wherever the cursor is. A pop-up in the middle of a sentence would receive the rest of it.

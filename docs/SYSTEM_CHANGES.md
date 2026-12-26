@@ -138,3 +138,19 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** low
 - **Result:** Two windows of one app closed, the other app stayed open, and a window that refused to close was reported.
 - **Undo:** Not needed. The script ended its own windows.
+
+## 2026-12-26 11:05 | T10 | Create .venv in this clone and install uiautomation==2.0.29
+- **Why:** Find text boxes by name. The package was approved by the human for step 2. This clone had no `.venv` yet.
+- **Command:** `py -3.11 -m venv .venv`, then `.venv\Scripts\python -m pip install --no-input -e ".[dev]"`
+- **Touches:** `.venv\` in this clone only (gitignored). Installs the packages already pinned in `pyproject.toml`, plus `uiautomation` and its dependency `comtypes`.
+- **Risk:** low
+- **Result:** Installed `uiautomation-2.0.29` and `comtypes-1.5.1` with the packages already pinned.
+- **Undo:** `.venv\Scripts\python -m pip uninstall -y uiautomation comtypes`
+
+## 2026-12-26 11:30 | T10 | Check text boxes with an off-screen test window
+- **Why:** Confirm that real Windows text boxes are found, named and read correctly.
+- **Command:** A temporary script opened one off-screen window that never took focus. It also listed the names of text boxes in open windows (read-only).
+- **Touches:** Text was changed only in the script's own window. No keys were pressed.
+- **Risk:** low
+- **Result:** Password box recognised, read-only box ignored, new text confirmed.
+- **Undo:** Not needed. The script ended its own window.

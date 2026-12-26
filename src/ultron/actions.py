@@ -15,6 +15,7 @@ class ActionType(StrEnum):
     NEW_TAB = "new_tab"
     CLOSE_TAB = "close_tab"
     TYPE_TEXT = "type_text"
+    TYPE_IN_BOX = "type_in_box"
     SEARCH_YOUTUBE = "search_youtube"
     WEB_SEARCH = "web_search"
     OPEN_SITE = "open_site"
@@ -69,6 +70,10 @@ _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
     ActionType.NEW_TAB: (),
     ActionType.CLOSE_TAB: (),
     ActionType.TYPE_TEXT: (_ArgSpec("text", required=True, min_len=1, max_len=500),),
+    ActionType.TYPE_IN_BOX: (
+        _ArgSpec("text", required=True, min_len=1, max_len=500),
+        _ArgSpec("box", required=False, max_len=64),
+    ),
     ActionType.SEARCH_YOUTUBE: (_ArgSpec("query", required=True, min_len=1, max_len=200),),
     ActionType.WEB_SEARCH: (_ArgSpec("query", required=True, max_len=200),),
     ActionType.OPEN_SITE: (_ArgSpec("site", required=True),),

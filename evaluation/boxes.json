@@ -1,0 +1,197 @@
+[
+ {
+  "say": "type lofi music in the search box",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "lofi music",
+    "box": "search"
+   }
+  ]
+ },
+ {
+  "say": "type good morning in the message box",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "good morning",
+    "box": "message"
+   }
+  ]
+ },
+ {
+  "say": "write see you soon in the message box and press enter",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "see you soon",
+    "box": "message"
+   },
+   {
+    "action": "edit",
+    "command": "enter"
+   }
+  ]
+ },
+ {
+  "say": "enter mumbai in the city field",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "mumbai",
+    "box": "city"
+   }
+  ]
+ },
+ {
+  "say": "type hello world in the text box",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "hello world"
+   }
+  ]
+ },
+ {
+  "say": "type weather in mumbai into the search bar",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "weather in mumbai",
+    "box": "search"
+   }
+  ]
+ },
+ {
+  "say": "in the search box type cricket score",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "cricket score",
+    "box": "search"
+   }
+  ]
+ },
+ {
+  "say": "hey ultron type cheap flights in the search box",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "cheap flights",
+    "box": "search"
+   }
+  ]
+ },
+ {
+  "say": "can you type my name in the name field",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "my name",
+    "box": "name"
+   }
+  ]
+ },
+ {
+  "say": "type hello in the box",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "hello"
+   }
+  ]
+ },
+ {
+  "say": "put pizza in the search bar",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "pizza",
+    "box": "search"
+   }
+  ]
+ },
+ {
+  "say": "type invoice in the file name box",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "invoice",
+    "box": "file name"
+   }
+  ]
+ },
+ {
+  "say": "open notepad and type hello in the text box",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "notepad"
+   },
+   {
+    "action": "type_in_box",
+    "text": "hello"
+   }
+  ]
+ },
+ {
+  "say": "type cats and dogs in the search box please",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "cats and dogs",
+    "box": "search"
+   }
+  ]
+ },
+ {
+  "say": "type see you in the office",
+  "expect": [
+   {
+    "action": "type_text",
+    "text": "see you in the office"
+   }
+  ]
+ },
+ {
+  "say": "type we live in the city",
+  "expect": [
+   {
+    "action": "type_text",
+    "text": "we live in the city"
+   }
+  ]
+ },
+ {
+  "say": "she put the letter in the box",
+  "expect": []
+ },
+ {
+  "say": "there is a number written in the field",
+  "expect": []
+ },
+ {
+  "say": "don't type anything in the search box",
+  "expect": []
+ },
+ {
+  "say": "type hello in the search box never mind",
+  "expect": []
+ },
+ {
+  "say": "he left the keys in the box",
+  "expect": []
+ },
+ {
+  "say": "put it in the box",
+  "expect": []
+ },
+ {
+  "say": "i searched the whole field",
+  "expect": []
+ },
+ {
+  "say": "the search took all day",
+  "expect": []
+ }
+]

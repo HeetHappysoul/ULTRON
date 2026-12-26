@@ -35,6 +35,7 @@ _QUIET_KINDS = frozenset(
         ActionType.EDIT,
         ActionType.WINDOW,
         ActionType.TYPE_TEXT,
+        ActionType.TYPE_IN_BOX,
         ActionType.NEW_TAB,
         ActionType.CLOSE_TAB,
     }
@@ -49,6 +50,10 @@ _FAILURES = {
     "closing a terminal is blocked": (
         "I don't close terminals. I might be running in that one."
     ),
+    "password box": "I don't type into password boxes. Please do that one yourself.",
+    "box not ready": "I found the box, but couldn't put the cursor in it.",
+    "window changed": "Another window came to the front, so I stopped typing.",
+    "text not confirmed": "I typed it, but I can't see it in the box. Please check.",
     "app is not open": "It isn't open.",
     "app is still open": (
         "I asked it to close, but it's still open. It may be waiting for you to save."
@@ -115,6 +120,9 @@ def describe(action: Action) -> str:
             return f"search the web for {args['query']}"
         case ActionType.TYPE_TEXT:
             return f"type: {args['text']}"
+        case ActionType.TYPE_IN_BOX:
+            box = f"{args['box']} box" if "box" in args else "text box"
+            return f"type {args['text']} in the {box}"
         case ActionType.NEW_TAB:
             return "open a new tab"
         case ActionType.CLOSE_TAB:
@@ -331,6 +339,13 @@ class Assistant:
         if detail == "focus timeout" and action.kind is ActionType.OPEN_APP:
             name = display_name(action.args["app"])
             return f"I started {name}, but it didn't come to the front."
+        if detail == "no such box":
+            box = f"a {action.args['box']} box" if "box" in action.args else "a text box"
+            return f"I can't find {box} in this window, so I didn't type anything."
+        if detail.startswith("several boxes"):
+            names = detail.partition(": ")[2]
+            found = f"I found more than one: {names}." if names else "I found several boxes."
+            return f"{found} Say which one, or click it first and say: type, then your words."
         return _FAILURES.get(detail, f"That didn't work: {detail}.")
 
     def _answer(self, action: Action) -> str:

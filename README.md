@@ -2,7 +2,7 @@
 
 A Windows 11 desktop assistant in Python that turns plain-English commands into safe, checked desktop actions. It is for people who want voice control of their PC without sending audio to a cloud service.
 
-**Status: in progress (T09).** You can talk to it: hold a key, speak, and it acts and answers out loud. Everything has been tested with computer voices and fake hardware. The live test with a real microphone is still to do.
+**Status: in progress (T10).** You can talk to it: hold a key, speak, and it acts and answers out loud. Everything has been tested with computer voices and fake hardware. The live test with a real microphone is still to do.
 
 [![CI](https://github.com/HeetHappysoul/ULTRON/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HeetHappysoul/ULTRON/actions/workflows/ci.yml)
 
@@ -46,6 +46,7 @@ flowchart LR
 | `src/ultron/assistant.py` | The conversation: questions, answers, timers and replies |
 | `src/ultron/understand.py` | Turns everyday wording into actions, and decides when to ask |
 | `src/ultron/apps.py` | Lists the installed apps and decides which open window belongs to which app |
+| `src/ultron/boxes.py` | Finds the text box you name, such as "the search box" |
 | `src/ultron/router.py` | The original strict rules, checked before anything looser |
 | `src/ultron/actions.py` | The list of allowed actions. Rejects everything else |
 | `src/ultron/executor.py` | Builds the plan and runs the safety checks |
@@ -58,7 +59,7 @@ flowchart LR
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b task/T09-apps-by-name https://github.com/HeetHappysoul/ULTRON.git
+git clone -b task/T10-type-into-box https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
@@ -86,7 +87,7 @@ Esc stops the current action or speech. Ctrl+C quits. Ultron can open and close 
 |---|---|
 | Apps and sites | "open Paint", "close Brave", "open Chrome and Notepad", "take me to YouTube" |
 | Search | "Google best pizza in Mumbai", "search YouTube for lofi music" |
-| Typing and editing | "type see you tomorrow", "undo that", "select all", "save" |
+| Typing and editing | "type see you tomorrow", "type lofi music in the search box", "undo that", "select all", "save" |
 | Sound and music | "turn it down", "mute", "next song", "pause the music" |
 | Windows and tabs | "minimize this window", "show the desktop", "new tab", "scroll down" |
 | Timers | "set a timer for five minutes", "how long is left?" |
@@ -101,6 +102,8 @@ The full list is in [docs/DECISIONS.md](docs/DECISIONS.md).
 |---|---|---|
 | A near match runs only if it is safe | In testing, "delete everything" was close enough to "select everything" to run | Some correct commands need a "yes" first |
 | Closing an app always asks, and works like clicking X | Apps can still offer to save. In a test, a window that refused was reported as still open | Closing takes one more "yes" |
+| Typing into a named box is checked afterwards | Ultron reads the box to see that the text arrived. If not, it says so and does not press Enter | Some apps hide their text, so it can only say "please check" |
+| It never types into a password box | A misheard password helps nobody, and the text would appear on screen | You type passwords yourself |
 | Installers never open by voice | "Uninstall Node.js" is a normal Start menu entry, and opening it starts the uninstaller | You open those yourself |
 | One "don't" cancels the whole sentence | Doing nothing is easy to fix. Doing half of a cancelled sentence is not | You may have to repeat yourself |
 | Fixed rules, not an AI model, choose the action | The same words always do the same thing | New wordings are often missed. See the results |
@@ -127,10 +130,11 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - After the last fixes the same sentences score 83 and 81 of 90 in clean audio. **Those are not blind results**, because the fixes were made with those sentences in view.
 - Hands-free: woke for 20 of 20 calls and 0 of 20 other sentences, at two noise levels. This set was used while fixing a bug, so it is not blind.
 - **Opening and closing apps by name** (20 commands, two voices): all 40 understood in clean audio and 37 of 40 in noise. The 18 closing commands asked first, as designed. I wrote these sentences myself, so this is not a blind result.
+- **Typing into a named box** (16 commands, two voices): 30 of 32 right in clean audio and 24 of 32 in noise. Most misses are a misheard word in the text itself. I wrote these sentences too, and fixed two problems they showed, so this is not a blind result.
 - Loading the full list of installed apps did not change any earlier score.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 464 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows.
+**Unit tests:** 505 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. Moving the cursor and pressing keys in a real app was not.
 
 Run it yourself:
 

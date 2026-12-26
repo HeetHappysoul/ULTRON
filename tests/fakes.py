@@ -2,6 +2,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from ultron.apps import InstalledApp, WindowInfo, owns_window
+from ultron.boxes import TextBox, contains_text
 
 
 class FakeBackend:
@@ -16,9 +17,17 @@ class FakeBackend:
         on_call: Callable[[str, tuple[Any, ...]], None] | None = None,
         windows: Sequence[WindowInfo] = (),
         stubborn: bool = False,
+        boxes: Sequence[TextBox] = (),
+        lose_text: bool = False,
+        window_ids: Sequence[int] = (1,),
     ) -> None:
         self.windows = list(windows)
         self._stubborn = stubborn
+        self.boxes = list(boxes)
+        self._cursor = next((box.key for box in boxes if box.focused), None)
+        self._typed: dict[int | None, str] = {}
+        self._lose_text = lose_text
+        self._window_ids = list(window_ids)
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
         self._titles = list(titles)
         self._title_index = 0
@@ -42,6 +51,8 @@ class FakeBackend:
 
     def type_text(self, text: str) -> None:
         self._record("type_text", text)
+        if not self._lose_text:
+            self._typed[self._cursor] = self._typed.get(self._cursor, "") + text
 
     def open_url(self, url: str) -> None:
         self._record("open_url", url)
@@ -60,6 +71,22 @@ class FakeBackend:
 
     def app_in_front(self, app: InstalledApp) -> bool:
         return bool(self.windows) and owns_window(app, self.windows[0])
+
+    def foreground_window(self) -> int:
+        return self._window_ids.pop(0) if len(self._window_ids) > 1 else self._window_ids[0]
+
+    def text_boxes(self) -> list[TextBox]:
+        return self.boxes
+
+    def focus_box(self, key: int) -> None:
+        self._record("focus_box", key)
+        self._cursor = key
+
+    def box_has_focus(self, key: int) -> bool:
+        return self._cursor == key
+
+    def box_shows(self, key: int, text: str) -> bool | None:
+        return contains_text(self._typed.get(key, ""), text)
 
     def close_window(self, handle: int) -> None:
         self._record("close_window", handle)
