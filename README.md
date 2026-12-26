@@ -61,7 +61,7 @@ flowchart LR
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b task/T17-switch-to https://github.com/HeetHappysoul/ULTRON.git
+git clone -b task/T18-wake-word https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
@@ -139,14 +139,15 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - "Right" means it acted correctly without asking. After blind test 1, I changed the scoring so that "four" equals "4" and a leading "the" is ignored. With the original scoring that first run was 47 clean and 42 noisy. The old rules were scored the original way in test 1.
 - The old rules knew far fewer commands, so that column mostly shows how much was missing.
 - After later fixes, sets 1, 2 and 3 score 83 of 90, 81 of 90 and 62 of 100 in clean audio, with 5, 6 and 29 more asked first. **Those are not blind results**, because the fixes were made with those sentences in view.
-- Hands-free: woke for 20 of 20 calls and 0 of 20 other sentences, at two noise levels. This set was used while fixing a bug, so it is not blind.
+- **Hands-free after other talk, own voice:** in the first live test the name was caught only about half the time. A test built from my recordings gave 15 of 100. After the fixes the same 100 cases give 92, and a harder version with faster, slower and longer talk gives 206 of 240. It woke 0 times in 221 sentences without the name, half of them real commands. All of this uses one recording of the name, so it is not a fair score yet.
+- Hands-free with computer voices: woke for 20 of 20 calls and 0 of 20 other sentences, at two noise levels. This set was used while fixing a bug, so it is not blind.
 - **Opening and closing apps by name** (20 commands, two voices): all 40 understood in clean audio and 37 of 40 in noise. The 18 closing commands asked first, as designed. I wrote these sentences myself, so this is not a blind result.
 - **Typing into a named box** (16 commands, two voices): 30 of 32 right in clean audio and 24 of 32 in noise. Most misses are a misheard word in the text itself. I wrote these sentences too, and fixed two problems they showed, so this is not a blind result.
 - Loading the full list of installed apps did not change any earlier score.
 - These scores were measured while the computer voices still ended with a natural pause. The test now cuts that off, as a talk key does. Blind set 3 keeps its clean score with the fix (62 right) and drops to 28 without it. The noisy practice set fell from 36 to 31 of 38 on this harder test.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 627 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser.
+**Unit tests:** 647 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser.
 
 Run it yourself:
 
@@ -166,6 +167,7 @@ Run it yourself:
 - About one in five unseen wordings is still missed or misread, even in clean audio, and about a quarter need a "yes" first
 - It mishears some names, such as "GitHub" and "Goa", more often in noise
 - Real-voice results so far come from one speaker and 30 short lines
+- Hands-free mode was tuned with a single recording of the name "Ultron". It still needs a test with new recordings
 - English only. Hindi words mixed into a command usually break it
 - No conversation or general questions. It only does what is on its list
 - In hands-free mode, anyone in the room can give commands

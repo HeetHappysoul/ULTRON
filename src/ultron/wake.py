@@ -14,10 +14,19 @@ from typing import Any, Self
 import numpy as np
 from numpy.typing import NDArray
 
+from ultron.sounds import compare_sounds, sound_key
+
 FRAME_MS = 30
+_LAST_WORDS_MS = 4500
+_PAUSE_MS = 120
 _WAKE_WORD = "ultron"
 _MAX_START_FLOOR = 0.03  # talking during start-up must not count as background
 _WAKE_SCORE = 0.8
+CALLED = 0.75  # Sounds enough like the name, if a command follows.
+MAYBE_CALLED = 0.5  # Worth a second listen, if a command follows.
+_NAME_WORDS = 4  # "Ultron" was heard as up to this many words: "pile of drone".
+_WAKE_KEY = sound_key(_WAKE_WORD)
+_WORD_RE = re.compile(r"[\w’']+", re.UNICODE)
 _GREETING_RE = re.compile(r"^(?:hey|hi|hello|ok|okay|a)\b[\s,.!]*", re.IGNORECASE)
 _FIRST_WORD_RE = re.compile(r"^([\w’']+)[\s,.!?:;-]*", re.UNICODE)
 
@@ -34,12 +43,58 @@ def after_wake_word(text: str) -> str | None:
     return rest[match.end() :].strip()
 
 
+def hidden_calls(text: str) -> list[tuple[float, str]]:
+    """Other places where the name may be: (how sure, what follows), best first.
+
+    Covers "what a day. Ultron, open Paint", and a misheard name, such as "I'll run open
+    settings". The caller must check that a real command follows.
+    """
+    best: dict[str, float] = {}
+    words = list(_WORD_RE.finditer(text))
+    for last, word in enumerate(words):
+        rest = text[word.end() :].lstrip(" ,.!?:;-")
+        if not rest:
+            continue
+        spelled = SequenceMatcher(None, word[0].lower(), _WAKE_WORD, autojunk=False).ratio()
+        score = 1.0 if spelled >= _WAKE_SCORE else 0.0
+        for first in range(max(0, last - _NAME_WORDS + 1), last + 1):
+            said = text[words[first].start() : word.end()]
+            score = max(score, compare_sounds(sound_key(said), _WAKE_KEY))
+        if score >= MAYBE_CALLED:
+            best[rest] = score
+    return [(score, rest) for rest, score in sorted(best.items(), key=lambda x: -x[1])]
+
+
 def loudness(frame: NDArray[np.int16]) -> float:
     """Average loudness (RMS) from 0.0 to 1.0."""
     if frame.size == 0:
         return 0.0
     samples = frame.astype(np.float64) / 32768.0
     return float(np.sqrt(np.mean(samples * samples)))
+
+
+def last_words(clip: NDArray[np.int16], sample_rate: int = 16000) -> NDArray[np.int16] | None:
+    """The end of a long recording, from the first pause in its last seconds.
+
+    "...and then she left. Ultron, open Paint" is heard better without the first part.
+    Returns None if there is no such pause.
+    """
+    size = sample_rate * FRAME_MS // 1000
+    levels = [loudness(clip[i : i + size]) for i in range(0, len(clip) - size, size)]
+    if not levels:
+        return None
+    quiet = 0.1 * max(levels)
+    earliest = max(1, len(levels) - _LAST_WORDS_MS // FRAME_MS)
+    run = 0
+    for index, level in enumerate(levels):
+        if level < quiet:
+            run += 1
+            continue
+        paused = run >= _PAUSE_MS // FRAME_MS
+        run = 0
+        if paused and index >= earliest:
+            return clip[max(0, index - 2) * size :]
+    return None
 
 
 class Segmenter:
@@ -79,6 +134,7 @@ class Segmenter:
         """Forget the current utterance but keep the learned background level."""
         self._pre_roll.clear()
         self._frames: list[NDArray[np.int16]] = []
+        self._levels: list[float] = []
         self._loud = 0
         self._quiet = 0
         self._speech = 0
@@ -107,11 +163,13 @@ class Segmenter:
             self._floor += speed * (level - self._floor)
             if self._loud >= self._start:
                 self._frames = list(self._pre_roll)
+                self._levels = [loudness(past) for past in self._frames]
                 self._speech = self._loud
                 self._quiet = 0
             return None
 
         self._frames.append(frame)
+        self._levels.append(level)
         if is_loud:
             self._speech += 1
             self._quiet = 0
@@ -121,13 +179,33 @@ class Segmenter:
         if self._quiet < self._end and not too_long:
             return None
 
+        if too_long and self._quiet < self._end:
+            return self._cut_long_talk()
         clip = np.concatenate(self._frames)
         enough = self._speech >= self._min_speech
-        if too_long:
-            # Constant noise, not a command. Accept it as the new background level.
-            self._floor = max(self._floor, level)
         self.reset()
         return clip if enough else None
+
+    def _cut_long_talk(self) -> NDArray[np.int16] | None:
+        """Handle sound that never paused.
+
+        Speech has quiet moments between words and a fan does not. Treating long talk as
+        a fan made Ultron deaf to a command spoken right after it.
+        """
+        levels = np.array(self._levels)
+        softest = float(np.percentile(levels, 10))
+        if softest > 0.5 * float(np.median(levels)):
+            self._floor = max(self._floor, float(np.median(levels)))
+            clip = np.concatenate(self._frames)
+            self.reset()
+            return clip
+        # Cut at the quietest moment near the end, and keep collecting after it.
+        recent = len(levels) // 3
+        cut = len(levels) - recent + int(np.argmin(levels[-recent:]))
+        clip = np.concatenate(self._frames[:cut])
+        self._frames, self._levels = self._frames[cut:], self._levels[cut:]
+        self._speech, self._quiet = len(self._frames), 0
+        return clip
 
 
 class MicStream:

@@ -1,9 +1,9 @@
 # Handoff
 
-- **Current task:** T17 — switch to an open app
-- **Branch:** `task/T17-switch-to` (on top of T16, T15, T14, T13, T12, T11, T10, T09 and T08; none is merged)
-- **Done:** T08 voice assistant, T09 apps by name, T10 typing into a named box, T11 meaning model. T12 to T17 live fixes. 627 tests pass.
-- **Exact next step:** Human runs the live test below, then `APPROVED T08`, `APPROVED T09`, `APPROVED T10`, `APPROVED T11` `APPROVED T12`, `APPROVED T13`, `APPROVED T14`, `APPROVED T15`, `APPROVED T16` and `APPROVED T17`.
+- **Current task:** T18 — hearing its name in hands-free mode
+- **Branch:** `task/T18-wake-word` (on top of T17, T16, T15, T14, T13, T12, T11, T10, T09 and T08; none is merged)
+- **Done:** T08 voice assistant, T09 apps by name, T10 typing into a named box, T11 meaning model. T12 to T18 live fixes. 647 tests pass.
+- **Exact next step:** Human runs the live test below, then `APPROVED T08`, `APPROVED T09`, `APPROVED T10`, `APPROVED T11` `APPROVED T12`, `APPROVED T13`, `APPROVED T14`, `APPROVED T15`, `APPROVED T16`, `APPROVED T17` and `APPROVED T18`.
 - **Waiting on:** Live microphone, speaker and `--live` test by the human.
 - **Plan:** 1 apps by name (done), 2 type into a named box (done), 3 and 4 small offline model behind the fixed rules (done), 5 on-screen voice bar, 6 new blind test, demo and merge.
 - **Updated:** 2026-12-26 +05:30

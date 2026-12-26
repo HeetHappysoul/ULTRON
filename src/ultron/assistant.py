@@ -18,7 +18,7 @@ from ultron.executor import Executor
 from ultron.meaning import MeaningMatcher
 from ultron.timers import Timer, TimerBoard
 from ultron.understand import Understander, Understanding, is_risky, parse_answer
-from ultron.wake import after_wake_word
+from ultron.wake import CALLED, MAYBE_CALLED, after_wake_word, hidden_calls
 
 _DISPLAY_NAMES = {
     "vscode": "VS Code",
@@ -248,6 +248,7 @@ class Assistant:
         self._pending: tuple[Action, ...] = ()
         self._listen_until = 0.0
         self._last_text = ""
+        self.meant_for_me = ""  # Hands-free: the part of the last sentence after the name.
         self._retries = 0
 
     @property
@@ -265,10 +266,20 @@ class Assistant:
             return True
         command = after_wake_word(text) if ambient else text
         if command is None:
-            return True  # Not for Ultron. Listening harder must not change that.
+            # Not for Ultron, unless something like the name comes before a command.
+            if self._hidden_command(text, CALLED):
+                return True
+            named = any(score == 1.0 for score, _rest in hidden_calls(text))
+            return not named and not self._hidden_command(text, MAYBE_CALLED)
         if ambient and not command:
             return True
         return self._understander.understand(command).status not in _NOT_UNDERSTOOD
+
+    def is_called(self, text: str) -> bool:
+        """True if hands-free speech is meant for Ultron."""
+        if self.expecting or after_wake_word(text) is not None:
+            return True
+        return bool(self._hidden_command(text, CALLED))
 
     def handle(self, text: str, *, unsure: bool = False) -> Reply:
         """Handle one utterance and remember the reply for "say that again".
@@ -282,15 +293,27 @@ class Assistant:
 
     def handle_ambient(self, text: str, *, unsure: bool = False) -> Reply | None:
         """Handle hands-free speech. None means it was not meant for Ultron."""
+        self.meant_for_me = text
         command = after_wake_word(text)
-        if command is None:
-            if not self.expecting:
-                return None
+        if command is None and self.expecting:
             command = text
+        elif command is None:
+            command = self._hidden_command(text, CALLED)
+            if not command:
+                return None
+            unsure = True
+            self.meant_for_me = command
         elif not command:
             self._listen_until = self._clock() + self._answer_timeout
             return Reply("Yes?", "listening")
         return self.handle(command, unsure=unsure)
+
+    def _hidden_command(self, text: str, sure: float) -> str:
+        """The command after a name that was misheard or came late, or ''."""
+        for score, rest in hidden_calls(text):
+            if score >= sure and self._understander.understand(rest).actions:
+                return rest
+        return ""
 
     def announcements(self) -> list[str]:
         """Text for every timer that has just finished."""

@@ -1,0 +1,81 @@
+[
+ {
+  "say": "Ultron, open Calculator",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "calculator"
+   }
+  ]
+ },
+ {
+  "say": "Ultron, close the calculator",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "calculator"
+   }
+  ]
+ },
+ {
+  "say": "Ultron, what time is it",
+  "expect": [
+   {
+    "action": "tell",
+    "topic": "time"
+   }
+  ]
+ },
+ {
+  "say": "Ultron, turn the volume down",
+  "expect": [
+   {
+    "action": "volume",
+    "change": "down"
+   }
+  ]
+ },
+ {
+  "say": "Ultron, open Notepad",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "notepad"
+   }
+  ]
+ },
+ {
+  "say": "I had lunch already. Ultron, take a screenshot",
+  "expect": [
+   {
+    "action": "screenshot"
+   }
+  ]
+ },
+ {
+  "say": "My phone is charging. Ultron, open YouTube",
+  "expect": [
+   {
+    "action": "open_site",
+    "site": "youtube"
+   }
+  ]
+ },
+ {
+  "say": "Hey Ultron, how much battery is left",
+  "expect": [
+   {
+    "action": "tell",
+    "topic": "battery"
+   }
+  ]
+ },
+ {
+  "say": "I am going home now, see you tomorrow",
+  "expect": []
+ },
+ {
+  "say": "We watched the Ultron movie last night",
+  "expect": []
+ }
+]

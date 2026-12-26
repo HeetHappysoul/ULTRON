@@ -139,3 +139,11 @@
 - Fixed from that session: "switch back to Claude", "search ... in search bar and enter", and a false-start rule that dropped the first "search". "Claude" was added to `your_words`.
 - Live, by the agent: switched between two real apps 12 times out of 12, about 0.1 s each, with no second copy opened.
 - `ruff check .` clean and `pytest` 627 passed.
+
+## 2026-12-26 | T18 — Hearing its name
+- Created branch `task/T18-wake-word` from `task/T17-switch-to`.
+- Live, by the human: unsaved Notepad text came back after closing by voice (check 4 passed). Hands-free answered two commands, but missed the name about half the time, mostly after other speech.
+- Built `evaluation/my_wake_eval.py` from the human's recordings and found three causes: the name was only accepted at the start, it was often misheard, and long talk was treated as noise.
+- Result on the same 100 cases: 15 before, 92 after. Harder version: 206 of 240. No false wake-ups in 221 sentences, or in 89 seconds of other people's speech.
+- `python evaluation/record_my_voice.py --wake` records 10 new lines for a fair test.
+- `ruff check .` clean and `pytest` 647 passed.

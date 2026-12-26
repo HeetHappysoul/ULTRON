@@ -25,11 +25,13 @@ from ultron.speech import SapiSpeaker, SilentSpeaker, Speaker
 from ultron.stt import MoonshineSTT, STTEngine, STTError
 from ultron.telemetry import LatencyLogger, LatencyTracker
 from ultron.understand import meaning_phrases
-from ultron.wake import MicStream, Segmenter, loudness
+from ultron.wake import MicStream, Segmenter, last_words, loudness
 from ultron.win_backend import WindowsBackend
 
 _POLL_S = 0.05
 _ECHO_TAIL_S = 0.3
+# Silence before a clip changes how the model hears "Ultron", so try two amounts.
+_NAME_LEADS_S = (0.6, 0.3)
 _QUIET_LEVEL = 0.006  # Below this, a recording is close to silence.
 
 
@@ -68,9 +70,7 @@ class Session:
             heard = self._stt.transcribe(clip).text
             again = ""
             if not self.assistant.makes_sense(heard, ambient=ambient):
-                again = self._stt.listen_again(clip).text
-                if again == heard or not self.assistant.makes_sense(again, ambient=ambient):
-                    again = ""
+                again = self._second_try(clip, heard, ambient=ambient)
         with tracker.stage("act"):
             reply = (
                 self.assistant.handle_ambient(again or heard, unsure=bool(again))
@@ -87,12 +87,33 @@ class Session:
         record["level"] = round(level, 4)
         if self._latency is not None:
             self._latency.log(record)
-        note = f"  (first heard: {heard or 'nothing'})" if again else ""
-        self._out(f"You:    {again or heard or '(nothing)'}{note}")
+        note = f"  (first heard: {heard or 'nothing'})" if again and not ambient else ""
+        said = again or heard
+        if ambient and self.assistant.meant_for_me != said:
+            said = f"Ultron, {self.assistant.meant_for_me}"  # Not the talk before it.
+        self._out(f"You:    {said or '(nothing)'}{note}")
         self._deliver(reply, f"  [{record['total_ms']:.0f} ms]")
         if level < _QUIET_LEVEL and not ambient:
             self._out("        (That recording was very quiet. Is the right mic on?)")
         return reply
+
+    def _second_try(self, clip: NDArray[np.int16], heard: str, *, ambient: bool) -> str:
+        """Listen to the same recording again. Returns '' if that did not help."""
+        if self._stt is None:
+            return ""
+        tries = [(clip, 0.0)]
+        if ambient:
+            tries = [(clip, lead_s) for lead_s in _NAME_LEADS_S]
+            ending = last_words(clip)
+            if ending is not None:
+                tries.insert(0, (ending, _NAME_LEADS_S[0]))
+        for part, lead_s in tries:
+            again = self._stt.listen_again(part, lead_s=lead_s).text
+            if again == heard or not self.assistant.makes_sense(again, ambient=ambient):
+                continue
+            if not ambient or self.assistant.is_called(again):
+                return again
+        return ""
 
     def on_text(self, text: str) -> Reply:
         """Handle one typed command."""

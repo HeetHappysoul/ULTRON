@@ -236,3 +236,21 @@
 
 ## 2026-12-26 | T17 | "Search X in the search bar and enter" is one search
 - **Why:** In the live test the end was heard as "search by" and "and dull", and the whole sentence was searched. Searching presses Enter anyway, so the rest can be ignored.
+
+## 2026-12-26 | T18 | Find "Ultron" anywhere, if a real command follows
+- **Choice:** Accept the name in the middle of a sentence, and accept words that only sound like it ("I'll run", "all trong"), but only when what follows is a command Ultron understands. Risky actions ask first.
+- **Why:** People speak before they call it, and the speech model often mishears the name. In a test from real recordings only 15 of 100 calls were caught. The words were usually there, but not at the start.
+- **Safety:** 0 false wake-ups in 221 sentences without the name, including 113 real commands without the name.
+
+## 2026-12-26 | T18 | Listen again only when it might have been called
+- **Choice:** If a command follows words that sound a little like the name, listen again: first to the part after the last pause, then to everything, with some silence in front.
+- **Why:** The same recording is heard well or badly depending on what comes before it.
+- **Changed from T16:** A second listen may now confirm the name, but only when a command follows. It still never answers a yes/no question.
+
+## 2026-12-26 | T18 | Long talk is not background noise
+- **Choice:** After 12 seconds without a pause, look for quiet moments between words. If there are some, it is speech: cut it at the quietest point and keep listening. Only steady sound counts as background.
+- **Why:** Talk used to raise the background level, so a command spoken right after it was missed.
+
+## 2026-12-26 | T18 | Never show the talk before the name
+- **Choice:** In hands-free mode, print only the command.
+- **Why:** The rest was not meant for Ultron.

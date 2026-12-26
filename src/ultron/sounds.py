@@ -84,11 +84,8 @@ def _skip(key: str, index: int) -> float:
     return 0.5 if key[index] in _VOWELS else 1.0
 
 
-def sounds_like(heard: str, name: str) -> float:
-    """Return 1.0 for the same sounds, down to 0.0 for nothing in common."""
-    left, right = sound_key(heard), sound_key(name)
-    if len(left) < 2 or len(right) < 2 or _swap(left[0], right[0]) > _FIRST_SOUND:
-        return 0.0
+def compare_sounds(left: str, right: str) -> float:
+    """Compare two sound keys, from 1.0 (same) to 0.0."""
     row = [0.0]
     for j in range(len(right)):
         row.append(row[-1] + _skip(right, j))
@@ -104,3 +101,11 @@ def sounds_like(heard: str, name: str) -> float:
             )
         row = new
     return max(0.0, 1.0 - row[-1] / max(len(left), len(right)))
+
+
+def sounds_like(heard: str, name: str) -> float:
+    """Return 1.0 for the same sounds, down to 0.0 for nothing in common."""
+    left, right = sound_key(heard), sound_key(name)
+    if len(left) < 2 or len(right) < 2 or _swap(left[0], right[0]) > _FIRST_SOUND:
+        return 0.0
+    return compare_sounds(left, right)

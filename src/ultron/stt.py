@@ -56,7 +56,9 @@ class STTEngine(Protocol):
 
     def transcribe(self, audio: NDArray[np.int16]) -> TranscriptResult: ...
 
-    def listen_again(self, audio: NDArray[np.int16]) -> TranscriptResult: ...
+    def listen_again(
+        self, audio: NDArray[np.int16], *, lead_s: float = 0.0
+    ) -> TranscriptResult: ...
 
 
 def int16_to_float32(audio: NDArray[np.int16]) -> NDArray[np.float32]:
@@ -179,12 +181,16 @@ class MoonshineSTT:
             return None
         return second
 
-    def listen_again(self, audio: NDArray[np.int16]) -> TranscriptResult:
+    def listen_again(
+        self, audio: NDArray[np.int16], *, lead_s: float = 0.0
+    ) -> TranscriptResult:
         """Transcribe again, expecting command words. Only for clips that made no sense.
 
         Always expecting these words made ordinary sentences worse.
         """
-        return self._transcribe_with(self._second or self._transcriber, audio)
+        lead = np.zeros(int(lead_s * _TARGET_SAMPLE_RATE), np.int16)
+        clip = np.concatenate([lead, np.asarray(audio, dtype=np.int16).reshape(-1)])
+        return self._transcribe_with(self._second or self._transcriber, clip)
 
     def transcribe(self, audio: NDArray[np.int16]) -> TranscriptResult:
         """Transcribe a full int16 mono 16 kHz clip (non-streaming)."""

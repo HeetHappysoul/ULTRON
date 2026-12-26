@@ -1,9 +1,10 @@
-"""Record 30 short sentences in your own voice, to compare speech models fairly.
+"""Record short sentences in your own voice, to test Ultron fairly.
 
     python evaluation/record_my_voice.py          record what is still missing
     python evaluation/record_my_voice.py --again   start over
+    python evaluation/record_my_voice.py --wake    10 lines for hands-free mode
 
-The recordings stay in recordings/my_voice on this PC. That folder is ignored by git.
+The recordings stay in the recordings folder on this PC, which git ignores.
 """
 
 import argparse
@@ -20,17 +21,21 @@ from ultron.wake import loudness
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "recordings/my_voice"
+WAKE_FOLDER = ROOT / "recordings/my_wake"
 _TOO_QUIET = 0.006
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--again", action="store_true")
+    parser.add_argument("--wake", action="store_true")
     args = parser.parse_args()
     config = load_config(ROOT / "config.toml")
-    path = ROOT / "evaluation/my_sentences.json"
+    name = "my_wake_sentences" if args.wake else "my_sentences"
+    folder = WAKE_FOLDER if args.wake else FOLDER
+    path = ROOT / f"evaluation/{name}.json"
     sentences = [item["say"] for item in json.loads(path.read_text(encoding="utf-8"))]
-    todo = [n for n in range(len(sentences)) if args.again or not _file(n).exists()]
+    todo = [n for n in range(len(sentences)) if args.again or not _file(n, folder).exists()]
     if not todo:
         print("All recorded already. Use --again to start over.")
         return
@@ -66,14 +71,14 @@ def main() -> None:
             if loudness(clip) < _TOO_QUIET:
                 print("          Too quiet, please try that one again.")
                 continue
-            save_wav(_file(number), clip, config.audio.sample_rate)
+            save_wav(_file(number, folder), clip, config.audio.sample_rate)
             print(f"          saved, {len(clip) / 16000:.1f} s (mic ready in {ptt.mic_ms:.0f} ms)")
             position += 1
     print("\nDone. Thank you. Nothing was sent anywhere.")
 
 
-def _file(number: int) -> Path:
-    return FOLDER / f"{number + 1:02}.wav"
+def _file(number: int, folder: Path | None = None) -> Path:
+    return (folder or FOLDER) / f"{number + 1:02}.wav"
 
 
 if __name__ == "__main__":

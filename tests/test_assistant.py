@@ -221,7 +221,7 @@ def _session(
     again = again if again is not None else heard
     stt = SimpleNamespace(
         transcribe=lambda _clip: TranscriptResult(heard, "fake", 1.0),
-        listen_again=lambda _clip: TranscriptResult(again, "fake", 1.0),
+        listen_again=lambda _clip, **_options: TranscriptResult(again, "fake", 1.0),
     )
     session = Session(
         world.assistant,
@@ -362,7 +362,7 @@ def _scripted_stt(session: Session, lines: list[str]) -> None:
     heard = iter(lines)
     session._stt = SimpleNamespace(
         transcribe=lambda _clip: TranscriptResult(next(heard), "fake", 1.0),
-        listen_again=lambda _clip: TranscriptResult("", "fake", 1.0),
+        listen_again=lambda _clip, **_options: TranscriptResult("", "fake", 1.0),
     )
 
 
