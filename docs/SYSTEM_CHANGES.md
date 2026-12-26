@@ -176,3 +176,12 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** med (approved by the human's request)
 - **Result:** Everything opened was closed, and the temporary profiles were deleted. Caps Lock was already on and was left on.
 - **Undo:** The script closes what it opened and deletes its temporary profile.
+
+## 2026-12-26 15:25 | T17-T19 | Live checks by the agent (logged late, after they ran)
+- **Why:** Check switching between apps, and that the on-screen bar never takes focus.
+- **Command:** Temporary scripts, no microphone and no speaker.
+- **Touches:** T17: opened, switched between and closed Character Map and Calculator. T19: opened and closed the bar many times, and typed two recorded sentences into a browser page with its own temporary profile. Focus was given back afterwards.
+- **Kill switch:** Before typing, the script stops unless its own window is in front.
+- **Risk:** med
+- **Result:** Everything opened was closed, and the temporary profile was deleted. One early screenshot attempt captured part of the user's screen, because the bar was hidden behind other windows. Those pictures were deleted at once and never committed. Later pictures show only the bar's own window.
+- **Undo:** Not needed.
