@@ -123,7 +123,7 @@ def test_types_into_the_right_box_and_checks_it() -> None:
     text, backend = _say("type lofi music in the search box", boxes=[ADDRESS, SEARCH, MESSAGE])
     assert text == "Done: type lofi music in the search box."
     assert _keys(backend) == [
-        ("focus_box", (1,)), ("hotkey", ("ctrl", "end")), ("type_text", ("lofi music",)),
+        ("focus_box", (1,)), ("hotkey", ("ctrl", "a")), ("type_text", ("lofi music",)),
     ]
 
 
@@ -181,3 +181,34 @@ def test_enter_is_never_offered_as_a_guess(ultron: Understander) -> None:
     assert ultron.understand("say hello to everyone and press enter").actions == ()
     polite = ultron.understand("type hi in the search box and press enter please").actions
     assert [str(action.kind) for action in polite] == ["type_in_box", "edit"]
+
+
+def test_other_boxes_keep_what_is_already_there() -> None:
+    _text, backend = _say("type hi in the message box", boxes=[MESSAGE])
+    assert ("hotkey", ("ctrl", "end")) in backend.calls
+
+
+def test_waits_for_the_page_before_using_the_address_bar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Found live: a new page showed only "Address and search bar" at first."""
+    looks = [0]
+
+    def _boxes(_self: FakeBackend) -> list[TextBox]:
+        looks[0] += 1
+        return [ADDRESS] if looks[0] < 5 else [ADDRESS, SEARCH]
+
+    monkeypatch.setattr(FakeBackend, "text_boxes", _boxes)
+    _text, backend = _say("type hi in the search box")
+    assert ("focus_box", (SEARCH.key,)) in backend.calls
+
+
+def test_address_bar_is_used_when_the_page_has_no_search_box() -> None:
+    text, backend = _say("type hi in the search box", boxes=[ADDRESS])
+    assert text.startswith("Done")
+    assert ("focus_box", (ADDRESS.key,)) in backend.calls
+
+
+def test_a_second_search_replaces_the_first() -> None:
+    _text, backend = _say("type hi in the search box", boxes=[replace(SEARCH, focused=True)])
+    assert _keys(backend)[0] == ("hotkey", ("ctrl", "a"))

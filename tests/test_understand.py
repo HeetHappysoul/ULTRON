@@ -224,3 +224,31 @@ def test_search_without_for(ultron: Understander, said: str, action: dict[str, s
 def test_search_box_wording_is_not_a_search(ultron: Understander) -> None:
     said = ultron.understand("in the search box type lofi").actions[0]
     assert str(said.kind) == "type_in_box"
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["no need to take a screenshot", "you do not have to mute", "I never said scroll down"],
+)
+def test_no_need_to_is_a_no(ultron: Understander, said: str) -> None:
+    assert ultron.understand(said).actions == ()
+
+
+def test_open_youtube_and_search_goes_straight_to_the_results(ultron: Understander) -> None:
+    actions = ultron.understand("open YouTube and search for lofi beats").actions
+    assert [a.to_dict() for a in actions] == [{"action": "search_youtube", "query": "lofi beats"}]
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        ("look up exam dates on google", {"action": "web_search", "query": "exam dates"}),
+        ("start up notepad", {"action": "open_app", "app": "notepad"}),
+        ("I need notepad for a second", {"action": "open_app", "app": "notepad"}),
+    ],
+)
+def test_wordings_from_the_fourth_blind_test(
+    ultron: Understander, said: str, expected: dict[str, str]
+) -> None:
+    meant = ultron.understand(said)
+    assert (meant.status, [a.to_dict() for a in meant.actions]) == ("ok", [expected])

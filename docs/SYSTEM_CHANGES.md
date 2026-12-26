@@ -167,3 +167,12 @@ Append-only log of machine-affecting commands (written before execution).
 - **Why:** Some times written on 2026-12-26 were estimates and later than the real clock.
 - **Correct times:** T09 test windows: before 10:09. T10 `.venv`: 10:11. T10 test window: before 10:21. T11 model download: 10:41. (From file and commit times.)
 - **Risk:** none
+
+## 2026-12-26 13:13 | T16 | Live checks by the agent on real apps
+- **Why:** The human asked the agent to check Ultron itself during a break.
+- **Command:** A temporary script that feeds recordings and text to Ultron in live mode.
+- **Touches:** Opens and closes Calculator, Character Map and Clock. Opens one browser window with its own temporary profile and types into it. Windows that were already open are not closed or typed into.
+- **Kill switch:** Before each action that types, the script checks that its own window is in front, and stops if not. No microphone and no speaker.
+- **Risk:** med (approved by the human's request)
+- **Result:** Everything opened was closed, and the temporary profiles were deleted. Caps Lock was already on and was left on.
+- **Undo:** The script closes what it opened and deletes its temporary profile.

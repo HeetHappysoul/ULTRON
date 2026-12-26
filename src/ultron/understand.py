@@ -414,7 +414,7 @@ _TAKEN_BACK_RE = re.compile(
     r" (?:never ?mind|cancel that|forget it|dont do that|leave it|scratch that|"
     r"(?:actually |oh |wait )?no(?: dont)?)$| (?:actually|wait) no "
 )
-_OPEN_RE = re.compile(r"^(open up|open|launch|start|run|go to|visit) (.+)$")
+_OPEN_RE = re.compile(r"^(open up|open|launch|start up|start|run|go to|visit) (.+)$")
 # Looser wordings count only when an exact known name follows: "I need the calculator"
 # opens it, "I need the keys" does nothing.
 _LOOSE_OPEN_RE = re.compile(
@@ -469,7 +469,7 @@ _FALSE_START_RE = re.compile(
     r"^(open|close|launch|start|quit|type|search)\b[\s,.!?]+(?=.*\b\1\b)", re.IGNORECASE
 )
 _TAIL_RE = re.compile(
-    r" (?:for me|thanks|thank you|yaar|yar|na|bhai|ji|once|quickly|a bit|a little|"
+    r" (?:for me|for a second|for a minute|for a bit|thanks|thank you|yaar|yar|na|bhai|ji|once|quickly|a bit|a little|"
     r"a little bit|real quick|right now|now|please|will you|would you|can you)$"
 )
 _NAME_TRIM_RE = re.compile(
@@ -512,7 +512,7 @@ _SEARCH_RES = (
         "search_here",
     ),
     (r"google\s+(?!(?:chrome|mail)\b)(?:for\s+)?(?P<q>.+)", "web_search"),
-    (r"look\s+up\s+(?P<q>.+)", "web_search"),
+    (r"look\s+up\s+(?P<q>.+?)(?:\s+on\s+google|\s+online)?", "web_search"),
     (r"search\s+youtube\s+(?P<q>.+)", "search_youtube"),
     (r"search\s+(?:the\s+web|google|online)\s+(?P<q>.+)", "web_search"),
     # "Search lofi music": in the live test, "for" was left out every time.
@@ -587,6 +587,20 @@ def _tidy(norm: str) -> str:
         if shorter == norm:
             return norm
         norm = shorter
+
+
+def _merge_site_search(actions: tuple[Action, ...]) -> tuple[Action, ...]:
+    """ "Open YouTube and search for lofi": the results page is all that is needed.
+
+    The page would still be loading when the search starts, so it would miss it.
+    """
+    if len(actions) == 2:
+        first, second = actions
+        opens_youtube = first.args.get("site") == "youtube"
+        if opens_youtube and second.args.get("scope") == "here":
+            query = second.args["query"]
+            return (parse_action({"action": "search_youtube", "query": query}),)
+    return actions
 
 
 def _drop_false_start(text: str) -> str:
@@ -792,7 +806,9 @@ class Understander:
                 match = pattern.match(candidate)
                 if match:
                     payload = {"action": kind, "query": match["q"]}
-                    said_where = re.search(r"\bon google$|\bonline\b", candidate, re.IGNORECASE)
+                    said_where = re.search(
+                        r"\bon google$|\bonline\b", candidate, re.IGNORECASE
+                    )
                     if kind == "search_here":
                         payload["action"] = "web_search"
                         if not said_where:
@@ -922,6 +938,7 @@ class Understander:
             if len(actions) > _MAX_STEPS:
                 return Understanding("unknown", rule="too many steps")
             status = "ask" if "ask" in (left.status, right.status) else "ok"
+            actions = _merge_site_search(actions)
             return Understanding(status, actions, f"{left.rule} + {right.rule}")
         return None
 
@@ -994,6 +1011,8 @@ class Understander:
         words = phrase.split()
         if "and" in words or "then" in words:
             return None  # Two wishes. Doing only one of them would be wrong.
+        if {"no", "not", "dont", "never", "without"} & set(words):
+            return None  # "No need to take a screenshot".
         for size in range(len(words) - 1, 1, -1):
             for part in (" ".join(words[-size:]), " ".join(words[:size])):
                 action = self._phrases.get(part)

@@ -124,3 +124,11 @@
 - Live, by the human (check 3 passed): opened and closed Paint and Calculator, answered "yes" by voice, opened Brave and YouTube. The microphone was ready in about 0.05 s.
 - Fixed two flaws from that session: search ignored the open site, and Paint opened behind other windows.
 - `ruff check .` clean and `pytest` 593 passed. Neither fix has been tried live yet.
+
+## 2026-12-26 | T16 — Second listen, and checks on real windows
+- Created branch `task/T16-second-listen` from `task/T15-search-here`.
+- Live, by the human: "search" without "for" was not understood, Paint opened behind, and "Paint" was once heard as "page". All three are handled now.
+- Live, by the agent, with recordings and text (no microphone): opened and closed Calculator, Character Map and Clock, in front 10 of 10 times. Typed into boxes and searched YouTube in a browser window with a temporary profile. Everything opened was closed again.
+- That run found four faults that simulated tests had missed: capitals with Caps Lock on, the wrong box on a new page, a second search added to the first, and giving up too early on slow pages. All fixed and repeated.
+- Blind set 4, once on frozen code (tag `voice-freeze-4`): 88 of 100 understood in clean audio and 83 in noise.
+- `ruff check .` clean and `pytest` 615 passed.

@@ -18,7 +18,43 @@ _KEY_ALIASES: dict[str, str] = {
 
 
 _DWMWA_CLOAKED = 14
+_INPUT_KEYBOARD = 1
+_KEY_UP = 0x0002
+_KEY_UNICODE = 0x0004
 _UNUSED_KEY = 0xE8  # Listed as unassigned by Microsoft.
+
+
+def _send_text(text: str) -> None:
+    """Send characters instead of keys (SendInput with KEYEVENTF_UNICODE)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _KeyInput(ctypes.Structure):
+        _fields_ = (
+            ("wVk", wintypes.WORD),
+            ("wScan", wintypes.WORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ctypes.c_size_t),
+        )
+
+    class _Input(ctypes.Structure):
+        # The padding makes room for the larger mouse version of this structure.
+        _fields_ = (("type", wintypes.DWORD), ("ki", _KeyInput), ("padding", ctypes.c_ubyte * 8))
+
+    raw = text.encode("utf-16-le")
+    units = [int.from_bytes(raw[i : i + 2], "little") for i in range(0, len(raw), 2)]
+    events = [
+        _Input(_INPUT_KEYBOARD, _KeyInput(0, unit, flags, 0, 0))
+        for unit in units
+        for flags in (_KEY_UNICODE, _KEY_UNICODE | _KEY_UP)
+    ]
+    if not events:
+        return
+    batch = (_Input * len(events))(*events)
+    sent = ctypes.windll.user32.SendInput(len(events), batch, ctypes.sizeof(_Input))
+    if sent != len(events):
+        raise RuntimeError("Windows did not accept the typed text")
 
 
 def _window_app_id(hwnd: int) -> str:
@@ -89,8 +125,11 @@ class WindowsBackend:
             self._controller.tap(final_key)
 
     def type_text(self, text: str) -> None:
-        """Type Unicode text using pynput keyboard Controller."""
-        self._controller.type(text)
+        """Type exactly this text, whatever Caps Lock or the keyboard layout says.
+
+        Sending normal key presses typed "MUMBAI" for "mumbai" while Caps Lock was on.
+        """
+        _send_text(text)
 
     def open_url(self, url: str) -> None:
         """Open a URL in the default system browser."""

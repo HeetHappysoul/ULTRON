@@ -36,6 +36,11 @@ def box_words(said: str) -> str:
     return " ".join(w for w in normalize(said).split() if w not in _PLAIN_WORDS)
 
 
+def is_search_box(box: TextBox) -> bool:
+    """True for boxes where new text should replace the old: search, find and filter."""
+    return bool({"search", "find", "filter"} & set(normalize(box.name).split()))
+
+
 def _one_or_focused(boxes: list[TextBox]) -> list[TextBox]:
     focused = [box for box in boxes if box.focused]
     return focused if len(focused) == 1 else boxes

@@ -61,7 +61,7 @@ flowchart LR
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b task/T15-search-here https://github.com/HeetHappysoul/ULTRON.git
+git clone -b task/T16-second-listen https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
@@ -121,6 +121,8 @@ Run on 26 December 2026 on Windows 11, Python 3.11, on the CPU of an i7-12650H l
 
 **A real voice.** I recorded 30 short commands with the laptop's own microphone. At first Ultron understood 19. The fault was not the accent: the speech model needs a short pause after the last word, and letting go of the talk key gave it none. With 0.4 seconds of silence added, it understands 29. The fix was found on these same recordings, so this is not a blind result.
 
+To make it harder, each recording is also replayed with hiss, from far away, faster, slower, cut short and with people talking: 240 tries. Ultron understood 212, and 230 once it could listen a second time. This was also tuned on the same recordings.
+
 **The voice test** turns written sentences into speech with the two Windows voices, then checks that Ultron ends up with exactly the right action. The noisy version adds hiss. **Computer voices are clearer than a real person in a real room, so treat these as upper limits.**
 
 The blind sentences were written by a separate AI agent that had not seen the code. Each set was run once on frozen code, then used for improvements:
@@ -130,8 +132,9 @@ The blind sentences were written by a separate AI agent that had not seen the co
 | 1 | 51 of 90 | 8 | 46 of 90 | 6 of 90 | 0 of 60 |
 | 2 (after improvements) | 59 of 90 | 6 | 50 of 90 | 4 of 90 | 0 of 60 |
 | 3 (with the meaning model) | 54 of 100 | 25 | 49 of 100 | not run | 0 of 100 |
+| 4 (with the second listen) | 68 of 100 | 20 | 63 of 100 | not run | 0 of 100 |
 
-- Sets 1 and 2 each have 45 commands and 15 sentences that must do nothing. Set 3 has 50 and 25, with more indirect wording. Two voices speak each one.
+- Sets 1 and 2 each have 45 commands and 15 sentences that must do nothing. Sets 3 and 4 have 50 and 25. Set 4 is written the way a Mumbai student might talk. In set 4, one sentence ("no need to take a screenshot") got a question it should not have. That is fixed now. Two voices speak each one.
 - **What the meaning model adds:** on blind test 3, the same code understood 67 of 100 commands without it and 79 with it in clean audio (61 and 71 in noise). "Understood" counts the commands where Ultron asked first and had the right idea. The model never turned ordinary talk into an action or a question. It did make one question worse: asked for the date and the battery, Ultron gave only the battery. That is fixed now.
 - "Right" means it acted correctly without asking. After blind test 1, I changed the scoring so that "four" equals "4" and a leading "the" is ignored. With the original scoring that first run was 47 clean and 42 noisy. The old rules were scored the original way in test 1.
 - The old rules knew far fewer commands, so that column mostly shows how much was missing.
@@ -143,7 +146,7 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - These scores were measured while the computer voices still ended with a natural pause. The test now cuts that off, as a talk key does. Blind set 3 keeps its clean score with the fix (62 right) and drops to 28 without it. The noisy practice set fell from 36 to 31 of 38 on this harder test.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 593 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. Moving the cursor and pressing keys in a real app was not.
+**Unit tests:** 615 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser.
 
 Run it yourself:
 

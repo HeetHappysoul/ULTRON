@@ -211,3 +211,21 @@
 ## 2026-12-26 | T15 | Bring an opened app forward
 - **Choice:** If an app has opened behind other windows for half a second, bring it to the front. After two seconds, say that it is open but hidden.
 - **Why:** In the live test, Paint opened behind and Ultron waited five seconds before replying.
+
+## 2026-12-26 | T16 | Listen a second time, but only when the first made no sense
+- **Choice:** Transcribe the same recording again with command words as strong hints (`keyterm_boost` 4). Use the result only if it is a valid command.
+- **Why:** The same hints made ordinary sentences worse when they were always on. Used only after a failure, they fixed 11 of 19 failed clips, and none of 44 ordinary sentences caused a reaction. At strength 6 the model began to invent words.
+- **Limits:** Never used for a yes or no, never used to wake Ultron, and risky actions ask first.
+
+## 2026-12-26 | T16 | Your own words
+- **Choice:** `your_words` in `config.toml`, for words that are often misheard. Kept short on purpose.
+
+## 2026-12-26 | T16 | Send characters, not key presses
+- **Why:** With Caps Lock on, "mumbai" was typed as "MUMBAI", and a web address in capitals broke the YouTube search. Found on real windows. The simulated tests could not show it, because they compared text without looking at capitals.
+
+## 2026-12-26 | T16 | Open apps in front
+- **Choice:** Tap a key code that no keyboard has just before opening an app.
+- **Why:** Windows lets a window come forward only for the program that sent the latest input. Paint opened behind other windows in two live tests.
+
+## 2026-12-26 | T16 | Wait for the page before using the address bar
+- **Why:** A new page first shows only "Address and search bar". Ultron typed a search there instead of in the page's search box, and reported success.

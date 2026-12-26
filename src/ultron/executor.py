@@ -12,7 +12,7 @@ from typing import Protocol
 
 from ultron.actions import ASSISTANT_KINDS, Action, ActionType
 from ultron.apps import AppCatalog, InstalledApp, WindowInfo, spoken
-from ultron.boxes import TextBox, pick_boxes
+from ultron.boxes import TextBox, is_search_box, pick_boxes
 from ultron.config import Config, load_config
 from ultron.router import RuleRouter
 from ultron.win_backend import WindowsBackend
@@ -161,6 +161,8 @@ _EDIT_KEYS: dict[str, tuple[str, ...]] = {
 }
 _BOX_WAIT_S = 2.0  # A page that is still loading gets this long to show its boxes.
 _FOCUS_WAIT_S = 1.0
+_CONFIRM_WAIT_S = 2.0
+_PAGE_SETTLE_S = 1.0
 _MAX_BOX_NAME = 40
 _DESKTOP_TITLE = "program manager"
 _NO_APPS = AppCatalog()
@@ -436,8 +438,14 @@ class Executor:
     def _type_in_box(self, step: TypeInBox) -> tuple[str, str] | None:
         fits: list[TextBox] = []
 
+        settle_until = self._clock() + _PAGE_SETTLE_S
+
         def _found() -> bool:
             fits[:] = pick_boxes(self._backend.text_boxes(), step.box)
+            if fits and all(box.is_address for box in fits) and step.box != "address":
+                # A new page shows its own boxes a moment later than the address bar,
+                # which is called "Address and search bar" and so fits "search" too.
+                return self._clock() >= settle_until
             return bool(fits)
 
         if self._poll(_found, _BOX_WAIT_S) == "cancelled":
@@ -458,15 +466,16 @@ class Executor:
         outcome = self._poll(lambda: self._backend.box_has_focus(box.key), _FOCUS_WAIT_S)
         if outcome is not None:
             return ("cancelled" if outcome == "cancelled" else "failed", "box not ready")
-        if not box.focused:
-            # A new address replaces the old one. Elsewhere, add to what is there.
-            self._backend.hotkey("ctrl", "a" if box.is_address else "end")
+        if box.is_address or is_search_box(box):
+            self._backend.hotkey("ctrl", "a")  # A new search replaces the old one.
+        elif not box.focused:
+            self._backend.hotkey("ctrl", "end")  # Elsewhere, add to what is there.
 
         failure = self._type_chunked(step.text, window)
         if failure is not None:
             return failure
         self._poll(
-            lambda: self._backend.box_shows(box.key, step.text) is not False, _FOCUS_WAIT_S
+            lambda: self._backend.box_shows(box.key, step.text) is True, _CONFIRM_WAIT_S
         )
         if self._backend.box_shows(box.key, step.text) is not True:
             return ("failed", "text not confirmed")
