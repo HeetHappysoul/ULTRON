@@ -15,6 +15,7 @@ from ultron.apps import AppCatalog, without_brackets
 from ultron.config import Config
 from ultron.durations import say_duration
 from ultron.executor import Executor
+from ultron.meaning import MeaningMatcher
 from ultron.timers import Timer, TimerBoard
 from ultron.understand import Understander, parse_answer
 from ultron.wake import after_wake_word
@@ -200,9 +201,10 @@ class Assistant:
         now: Callable[[], datetime] = datetime.now,
         battery: Callable[[], Battery | None] = read_battery,
         catalog: AppCatalog | None = None,
+        meaning: MeaningMatcher | None = None,
     ) -> None:
         self._executor = executor
-        self._understander = Understander.from_config(config, catalog)
+        self._understander = Understander.from_config(config, catalog, meaning)
         self._answer_timeout = config.assistant.answer_timeout_s
         self._clock = clock
         self._now = now

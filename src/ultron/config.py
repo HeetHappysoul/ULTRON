@@ -35,6 +35,7 @@ _EXPECTED_AUDIO_KEYS = frozenset(
 _EXPECTED_STT_KEYS = frozenset({"engine", "language", "model_arch", "models_dir"})
 _EXPECTED_ASSISTANT_KEYS = frozenset(
     {
+        "match_meaning",
         "voice_replies",
         "voice",
         "voice_rate",
@@ -108,6 +109,7 @@ class STTConfig:
 class AssistantConfig:
     """Spoken replies and session limits for the always-running assistant."""
 
+    match_meaning: bool
     voice_replies: bool
     voice: str
     voice_rate: int
@@ -269,6 +271,7 @@ def _parse_assistant(table: dict[str, Any]) -> AssistantConfig:
     if not -10 <= rate <= 10:
         raise ConfigError("[assistant].voice_rate must be between -10 and 10")
     return AssistantConfig(
+        match_meaning=_require_bool(table, "[assistant]", "match_meaning"),
         voice_replies=_require_bool(table, "[assistant]", "voice_replies"),
         voice=_require_non_empty_str(table, "[assistant]", "voice"),
         voice_rate=rate,

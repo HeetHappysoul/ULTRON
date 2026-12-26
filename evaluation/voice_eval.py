@@ -87,8 +87,9 @@ def old_router(ref: str):
     return module.RuleRouter()
 
 
-def run_voice(job: tuple[str, bool, list[dict], str | None, bool]) -> list[dict]:
-    voice, noisy, phrases, ref, hints = job
+def run_voice(job: tuple[str, bool, list[dict], str | None, bool, bool]) -> list[dict]:
+    voice, noisy, phrases, ref, hints, use_meaning = job
+    from ultron.app import load_meaning
     from ultron.apps import load_catalog
     from ultron.assistant import key_terms
     from ultron.config import load_config
@@ -99,7 +100,9 @@ def run_voice(job: tuple[str, bool, list[dict], str | None, bool]) -> list[dict]
     terms = key_terms(config) if hints else ()
     stt = MoonshineSTT(config.stt, models_root=ROOT, key_terms=terms)
     stt.load()
-    understander = Understander.from_config(config, load_catalog())
+    understander = Understander.from_config(
+        config, load_catalog(), load_meaning(config) if use_meaning else None
+    )
     old = old_router(ref) if ref else None
     rows = []
     for index, phrase in enumerate(phrases):
@@ -134,6 +137,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--set", choices=tuple(load_sets()))
     parser.add_argument("--compare", metavar="COMMIT")
+    parser.add_argument("--no-meaning", dest="meaning", action="store_false")
     parser.add_argument("--no-hints", dest="hints", action="store_false")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
@@ -144,7 +148,7 @@ def main() -> None:
         for phrase in items
     ]
     jobs = [
-        (voice, noisy, phrases, args.compare, args.hints) for voice in VOICES for noisy in (False, True)
+        (voice, noisy, phrases, args.compare, args.hints, args.meaning) for voice in VOICES for noisy in (False, True)
     ]
     with ProcessPoolExecutor(max_workers=2) as pool:
         rows = [row for part in pool.map(run_voice, jobs) for row in part]

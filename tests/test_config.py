@@ -52,6 +52,7 @@ _VALID_NEW = (
     "[sites]\n"
     'github = "https://github.com"\n\n'
     "[assistant]\n"
+    "match_meaning = true\n"
     "voice_replies = true\n"
     'voice = "default"\n'
     "voice_rate = 1\n"
@@ -102,6 +103,7 @@ def test_load_valid_config_and_frozen(tmp_path: Path) -> None:
         ),
         apps={"chrome": AppEntry(target="chrome", window_title="Google Chrome")},
         assistant=AssistantConfig(
+            match_meaning=True,
             voice_replies=True,
             voice="default",
             voice_rate=1,

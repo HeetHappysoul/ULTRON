@@ -73,6 +73,7 @@ def _make_config(
             models_dir="models",
         ),
         assistant=AssistantConfig(
+            match_meaning=False,
             voice_replies=False,
             voice="default",
             voice_rate=0,

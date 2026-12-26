@@ -154,3 +154,11 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** low
 - **Result:** Password box recognised, read-only box ignored, new text confirmed.
 - **Undo:** Not needed. The script ended its own window.
+
+## 2026-12-26 12:30 | T11 | Download EmbeddingGemma 300M (q4) into models/
+- **Why:** Test whether comparing meanings catches wordings that the fixed phrases miss. Approved by the human.
+- **Command:** `get_embedding_model("embeddinggemma-300m", "q4", cache_root="models")` from the installed `moonshine-voice`
+- **Touches:** `models\` in this clone only (gitignored). About 200 MB from `download.moonshine.ai`.
+- **Risk:** low
+- **Result:** see `docs/PROGRESS.md`, T11.
+- **Undo:** Delete `models\download.moonshine.ai\model\embeddinggemma-300m` (only after `YES DELETE`).

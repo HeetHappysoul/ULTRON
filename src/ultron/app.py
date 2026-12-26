@@ -19,9 +19,11 @@ from ultron.audio import MicSource, PTTWorker, PushToTalk
 from ultron.config import Config, ConfigError, load_config
 from ultron.executor import Executor, OSBackend, _DryRunOnlyBackend
 from ultron.hotkeys import HotkeyListener
+from ultron.meaning import MeaningMatcher, cache_path, download_model, load_embedder
 from ultron.speech import SapiSpeaker, SilentSpeaker, Speaker
 from ultron.stt import MoonshineSTT, STTEngine, STTError
 from ultron.telemetry import LatencyLogger, LatencyTracker
+from ultron.understand import meaning_phrases
 from ultron.wake import MicStream, Segmenter
 from ultron.win_backend import WindowsBackend
 
@@ -223,6 +225,21 @@ def _load_stt(config: Config) -> STTEngine:
     return stt
 
 
+def load_meaning(config: Config) -> MeaningMatcher | None:
+    """Load the meaning model, or carry on without it if it is off or missing."""
+    if not config.assistant.match_meaning:
+        return None
+    try:
+        embed = load_embedder(config.stt)
+        if embed is None:
+            print("Meaning model not found. Add it with: python -m ultron --get-model")
+            return None
+        return MeaningMatcher(embed, meaning_phrases(), cache_path(config.stt))
+    except Exception as exc:  # noqa: BLE001 - the fixed phrases still work without it
+        print(f"Meaning model is off: {exc}", file=sys.stderr)
+        return None
+
+
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m ultron", description="Ultron, an offline voice assistant."
@@ -237,6 +254,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--hands-free", action="store_true", help='listen for "Ultron" instead of a key'
     )
     mode.add_argument("--text", action="store_true", help="type instead of speaking")
+    mode.add_argument(
+        "--get-model",
+        action="store_true",
+        help="download the model that matches meanings (about 200 MB), then exit",
+    )
     parser.add_argument("--quiet", action="store_true", help="print replies only")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     return parser.parse_args(argv)
@@ -245,12 +267,16 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     """Start one assistant session."""
     args = _parse_args(argv)
-    if sys.platform != "win32" and (args.live or not args.text):
+    if sys.platform != "win32" and (args.live or not (args.text or args.get_model)):
         print("Error: off Windows, only --text without --live works.", file=sys.stderr)
         return 1
     speaker: Speaker = SilentSpeaker()
     try:
         config = load_config(args.config)
+        if args.get_model:
+            download_model(config.stt)
+            print("Done. Ultron will use it from now on.")
+            return 0
         config = replace(
             config, executor=replace(config.executor, dry_run=not args.live)
         )
@@ -258,7 +284,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         cancel = threading.Event()
         catalog = load_catalog()
         executor = Executor(backend, config, cancel, catalog=catalog)
-        assistant = Assistant(config, executor, catalog=catalog)
+        assistant = Assistant(
+            config, executor, catalog=catalog, meaning=load_meaning(config)
+        )
         options: dict[str, Any] = {}
         if not args.text:
             options["stt"] = _load_stt(config)

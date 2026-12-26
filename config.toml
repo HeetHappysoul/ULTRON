@@ -41,6 +41,7 @@ model_arch = "small_streaming"
 models_dir = "models"
 
 [assistant]
+match_meaning = true
 voice_replies = true
 voice = "default"
 voice_rate = 1

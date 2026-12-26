@@ -5,6 +5,7 @@ open), then two commands joined by "and", and only then close matches. A close m
 never runs a risky action on its own: it comes back as status "ask".
 """
 
+import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -15,11 +16,18 @@ from ultron.apps import AppCatalog
 from ultron.boxes import box_words
 from ultron.config import Config
 from ultron.durations import parse_duration
+from ultron.meaning import CLOSE, OPEN, MeaningMatcher
 from ultron.router import RuleRouter, normalize, strip_leading_fillers
 
 RUN_SCORE = 0.84
 ASK_SCORE = 0.72
 _CLOSE_TARGET_SCORE = 0.6
+# Limits for matching by meaning, chosen on older test sentences.
+MEANING_SCORE = 0.70
+_MEANING_OVER_TALK = 0.12
+_MEANING_OVER_RIVAL = 0.03
+_MEANING_MAX_WORDS = 14
+_SURE_TALK = 0.8
 _CLEAR_LEAD = 0.05
 _MAX_STEPS = 3
 
@@ -379,6 +387,28 @@ _NEVER_GUESS = frozenset(
         "never",
     ]
 )
+# The meaning model cannot hear "don't": to it, "don't lock the computer" is very close
+# to "lock the computer". Sentences with these words never reach it.
+_NEGATIVE = frozenset(
+    [
+        "dont",
+        "not",
+        "no",
+        "never",
+        "nevermind",
+        "wont",
+        "didnt",
+        "doesnt",
+        "shouldnt",
+        "wouldnt",
+        "cancel",
+        "without",
+        "nobody",
+        "nothing",
+        "forget",
+        "leave",
+    ]
+)
 _TAKEN_BACK_RE = re.compile(
     r" (?:never ?mind|cancel that|forget it|dont do that|leave it|scratch that|"
     r"(?:actually|oh|wait) no)$| (?:actually|wait) no "
@@ -403,7 +433,9 @@ _BOX_KIND = (
     r"(?:(?:text|input|search)\s?)?(?:box|field|area)|textbox|input(?:\s+tab|\s+bar)?|"
     r"(?:search|address|url|message|chat)\s+(?:bar|tab)|search"
 )
-_BOX_NAME = rf"(?:the\s+|my\s+|this\s+|that\s+)?(?P<box>(?:\S+\s+){{0,4}}?(?:{_BOX_KIND}))"
+_BOX_NAME = (
+    rf"(?:the\s+|my\s+|this\s+|that\s+)?(?P<box>(?:\S+\s+){{0,4}}?(?:{_BOX_KIND}))"
+)
 # "Right" is how speech-to-text often spells "write". It is safe here only because the
 # sentence must also name a box.
 _VERB = r"(?:type|write|right|enter|put)"
@@ -579,7 +611,9 @@ class Understander:
         apps: Iterable[str],
         sites: Iterable[str] = (),
         catalog: AppCatalog | None = None,
+        meaning: MeaningMatcher | None = None,
     ) -> None:
+        self._meaning = meaning
         self._catalog = catalog or AppCatalog()
         self._installed = {
             said: parse_action({"action": "open_app", "app": name})
@@ -606,10 +640,13 @@ class Understander:
 
     @classmethod
     def from_config(
-        cls, config: Config, catalog: AppCatalog | None = None
+        cls,
+        config: Config,
+        catalog: AppCatalog | None = None,
+        meaning: MeaningMatcher | None = None,
     ) -> "Understander":
         """Build from the [apps] and [sites] tables and the installed apps."""
-        return cls(config.apps, config.sites, catalog)
+        return cls(config.apps, config.sites, catalog, meaning)
 
     def understand(self, text: str) -> Understanding:
         """Understand a whole utterance, which may hold up to three commands."""
@@ -628,6 +665,8 @@ class Understander:
             result = self._joined(text, close=True)
         if result is None:
             result = self._explain(norm)
+        if result.status == "unknown" and not result.rule:
+            result = self._by_meaning(norm) or self._meaning_joined(text) or result
         if result.status == "ok" and any(_always_ask(a) for a in result.actions):
             return Understanding("ask", result.actions, result.rule)
         return result
@@ -669,7 +708,7 @@ class Understander:
                 continue
             if match["undo"]:
                 return Understanding("refused", rule="taken back")
-            payload = {"action": "type_in_box", "text": match["text"].strip(" ,\"“”")}
+            payload = {"action": "type_in_box", "text": match["text"].strip(' ,"“”')}
             if normalize(match["text"]) in ("it", "this", "that", "something"):
                 return Understanding("unknown", rule="type <text> in <box>")
             name = box_words(match["box"])
@@ -810,6 +849,25 @@ class Understander:
         return None
 
     def _close(self, norm: str) -> Understanding | None:
+        """Near match by spelling. An unsure one gives way to a clear meaning."""
+        spelled = self._spelled_like(norm)
+        if spelled is None or spelled.status != "ask":
+            return spelled
+        if spelled.actions[0].kind in (ActionType.OPEN_APP, ActionType.CLOSE_APP):
+            return spelled  # Probably a misheard name, which has no meaning to compare.
+        if self._is_talk(norm):
+            return None  # "What's the weather" is spelled like "what's the date".
+        return self._by_meaning(norm) or spelled
+
+    def _is_talk(self, norm: str) -> bool:
+        """True when the meaning model is sure this is nothing Ultron can do."""
+        if self._meaning is None:
+            return False
+        app, masked = self._mask_name(_tidy(norm))
+        found = self._meaning.match(masked, named=app is not None)
+        return found.talk >= _SURE_TALK and found.talk > found.score
+
+    def _spelled_like(self, norm: str) -> Understanding | None:
         """Find a near match for a misheard phrase, or None if nothing is near."""
         if _NEVER_GUESS & set(norm.split()):
             return None
@@ -871,6 +929,71 @@ class Understander:
         status = "ok" if clear and not is_risky(action) else "ask"
         return Understanding(status, (action,), f"close to: {known}")
 
+    def _by_meaning(self, norm: str) -> Understanding | None:
+        """Last try: compare meanings. Anything that acts comes back as a question."""
+        said = _tidy(norm)
+        words = said.split()
+        if (
+            self._meaning is None
+            or not 2 <= len(words) <= _MEANING_MAX_WORDS
+            or (_NEGATIVE | _NEVER_GUESS) & set(words)
+        ):
+            return None
+        app, masked = self._mask_name(said)
+        found = self._meaning.match(
+            masked, named=app is not None, skip=_CLOSE_WINDOW if app else ""
+        )
+        if (
+            found.score < MEANING_SCORE
+            or found.score - found.talk < _MEANING_OVER_TALK
+            or found.score - found.rival < _MEANING_OVER_RIVAL
+        ):
+            return None
+        rule = f"means: {found.example}"
+        if found.label not in (OPEN, CLOSE):
+            action = parse_action(found.label)
+            harmless = action.kind in (ActionType.TELL, ActionType.HELP)
+            return Understanding("ok" if harmless else "ask", (action,), rule)
+        if app is None:
+            return None
+        if found.label == CLOSE:
+            if app.kind is ActionType.OPEN_SITE:
+                return Understanding("close_site", rule=rule)
+            app = _to_close(app)
+        return Understanding("ask", (app,), rule)
+
+    def _meaning_joined(self, text: str) -> Understanding | None:
+        """Two commands joined by "and", where one of them needs the meaning model."""
+        text = strip_leading_fillers(text)
+        for join in _JOIN_RE.finditer(text):
+            parts = []
+            for piece in (text[: join.start()], text[join.end() :]):
+                part = self._part(piece, close=True) or self._by_meaning(
+                    normalize(piece)
+                )
+                if part is None or part.status not in ("ok", "ask"):
+                    break
+                parts.append(part)
+            if len(parts) == 2:
+                left, right = parts
+                actions = left.actions + right.actions
+                if len(actions) <= _MAX_STEPS:
+                    return Understanding("ask", actions, f"{left.rule} + {right.rule}")
+        return None
+
+    def _mask_name(self, said: str) -> tuple[Action | None, str]:
+        """Swap one known app or site name for "the app", so all apps look alike."""
+        padded = f" {said} "
+        names = {**self._installed, **self._names}
+        inside = [name for name in names if len(name) > 3 and f" {name} " in padded]
+        if not inside:
+            return None, said
+        name = max(inside, key=len)
+        rest = padded.replace(f" {name} ", " the app ", 1)
+        if any(f" {other} " in rest for other in inside):
+            return None, said  # Two apps in one sentence: too easy to mix up.
+        return names[name], " ".join(rest.split()).replace("the the app", "the app")
+
     def _explain(self, norm: str) -> Understanding:
         """Say why nothing matched, when the reason is clear."""
         norm = _tidy(norm)
@@ -891,6 +1014,19 @@ class Understander:
 
 def _to_close(action: Action) -> Action:
     return parse_action({"action": "close_app", "app": action.args["app"]})
+
+
+_CLOSE_WINDOW = json.dumps({"action": "window", "command": "close"}, sort_keys=True)
+
+
+def meaning_phrases() -> list[tuple[str, str]]:
+    """The fixed phrases as examples, without the ones too risky to reach by meaning."""
+    return [
+        (json.dumps(payload, sort_keys=True), phrase)
+        for payload, phrases in _PHRASES
+        if payload["action"] != "exit" and payload.get("command") != "enter"
+        for phrase in phrases
+    ]
 
 
 def _trim_name(name: str) -> str:
