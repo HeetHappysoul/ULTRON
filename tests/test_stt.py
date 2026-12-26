@@ -253,3 +253,19 @@ def test_word_hints_are_sent_and_optional(tmp_path: Path) -> None:
 )
 def test_stray_you_is_removed_only_before_a_new_sentence(heard: str, clean: str) -> None:
     assert clean_transcript(heard) == clean
+
+
+def test_a_pause_is_added_so_the_last_word_is_finished(tmp_path: Path) -> None:
+    received: list[int] = []
+
+    class _Transcriber:
+        def transcribe_without_streaming(self, samples: object, _rate: int) -> SimpleNamespace:
+            received.append(len(samples))  # type: ignore[arg-type]
+            return SimpleNamespace(lines=[])
+
+    stt = MoonshineSTT(
+        _stt_config(), models_root=tmp_path, transcriber_factory=lambda *_: _Transcriber()
+    )
+    stt.load()
+    stt.transcribe(np.ones(1600, dtype=np.int16))
+    assert received[-1] == 1600 + 6400

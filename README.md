@@ -61,7 +61,7 @@ flowchart LR
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b task/T13-indian-english https://github.com/HeetHappysoul/ULTRON.git
+git clone -b task/T14-end-pause https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
@@ -119,6 +119,8 @@ The full list is in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 Run on 26 December 2026 on Windows 11, Python 3.11, on the CPU of an i7-12650H laptop.
 
+**A real voice.** I recorded 30 short commands with the laptop's own microphone. At first Ultron understood 19. The fault was not the accent: the speech model needs a short pause after the last word, and letting go of the talk key gave it none. With 0.4 seconds of silence added, it understands 29. The fix was found on these same recordings, so this is not a blind result.
+
 **The voice test** turns written sentences into speech with the two Windows voices, then checks that Ultron ends up with exactly the right action. The noisy version adds hiss. **Computer voices are clearer than a real person in a real room, so treat these as upper limits.**
 
 The blind sentences were written by a separate AI agent that had not seen the code. Each set was run once on frozen code, then used for improvements:
@@ -138,9 +140,10 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - **Opening and closing apps by name** (20 commands, two voices): all 40 understood in clean audio and 37 of 40 in noise. The 18 closing commands asked first, as designed. I wrote these sentences myself, so this is not a blind result.
 - **Typing into a named box** (16 commands, two voices): 30 of 32 right in clean audio and 24 of 32 in noise. Most misses are a misheard word in the text itself. I wrote these sentences too, and fixed two problems they showed, so this is not a blind result.
 - Loading the full list of installed apps did not change any earlier score.
+- These scores were measured while the computer voices still ended with a natural pause. The test now cuts that off, as a talk key does. Blind set 3 keeps its clean score with the fix (62 right) and drops to 28 without it. The noisy practice set fell from 36 to 31 of 38 on this harder test.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 578 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. Moving the cursor and pressing keys in a real app was not.
+**Unit tests:** 579 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. Moving the cursor and pressing keys in a real app was not.
 
 Run it yourself:
 
@@ -159,7 +162,7 @@ Run it yourself:
 **Known limits**
 - About one in five unseen wordings is still missed or misread, even in clean audio, and about a quarter need a "yes" first
 - It mishears some names, such as "GitHub" and "Goa", more often in noise
-- In the first live test, an Indian English speaker's "Paint" was heard as "Bain" and "yes" as "He is". Ultron now recovers from both, but a better speech model is still being looked for
+- Real-voice results so far come from one speaker and 30 short lines
 - English only. Hindi words mixed into a command usually break it
 - No conversation or general questions. It only does what is on its list
 - In hands-free mode, anyone in the room can give commands

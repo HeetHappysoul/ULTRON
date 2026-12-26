@@ -382,6 +382,8 @@ def test_microphone_is_set_up_once_and_again_after_unplugging(
     device = _FakeDevice()
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setitem(sys.modules, "sounddevice", device)
+    waits: list[float] = []
+    monkeypatch.setattr("ultron.audio.time.sleep", waits.append)
     mic = MicSource()
     mic.prepare()
     assert mic.stop().size == 0  # Set up, but nothing recorded yet.
@@ -390,6 +392,7 @@ def test_microphone_is_set_up_once_and_again_after_unplugging(
         assert mic.wait_ready(0)
         assert mic.stop().tolist() == [5, 6]
     assert device.opened == 1
+    assert waits == [0.2] * 3  # Keeps listening briefly after the key is released.
     device.unplugged = True
     mic.start()
     assert mic.stop().tolist() == [5, 6]

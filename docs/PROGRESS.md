@@ -112,3 +112,9 @@
 - Added `sounds.py`, repeated questions, more ways to say yes, false-start handling and a microphone that is set up once.
 - Added `evaluation/record_my_voice.py` and `evaluation/my_voice_eval.py`.
 - `ruff check .` clean and `pytest` 578 passed. Rechecked voice sets did not get worse.
+
+## 2026-12-26 | T14 — The missing pause
+- Created branch `task/T14-end-pause` from `task/T13-indian-english`.
+- The human recorded 30 lines. Today's model understood 19, and 29 with silence added at the end. The microphone was ready in about 0.06 s, down from about 0.5 s.
+- `evaluation/voice_eval.py` now ends clips the way a talk key does.
+- `ruff check .` clean and `pytest` 579 passed.

@@ -190,3 +190,14 @@
 ## 2026-12-26 | T13 | Choose the next speech model on the user's own recordings
 - **Choice:** Record 30 short sentences with `evaluation/record_my_voice.py` and score each model on them. Recordings stay on the PC.
 - **Why:** Computer voices score 30 of 30 with today's model, so they cannot show an accent problem. A study of Indian English (Svarah, 2023) found 8.3 errors per 100 words for Whisper medium and 13.6 for Whisper base, but it did not test Moonshine or short commands.
+
+## 2026-12-26 | T14 | Add a pause after every recording
+- **Choice:** Add 0.4 s of silence before transcribing, and keep recording for 0.2 s after the key is released.
+- **Why:** The model needs a pause to finish the last word. On 30 real recordings the score went from 19 to 29. 0.3 s and 0.6 s of silence worked equally well.
+- **Trade-off:** Each reply comes 0.2 s later.
+
+## 2026-12-26 | T14 | Correction: the accent was not the main cause
+- **What was wrong:** T13 blamed an Indian English accent for "Paint" heard as "Bain". Most of it was the missing pause. With realistic endings, an American computer voice also fell to 28 of 100 right on blind set 3, and rose to 62 with the pause.
+- **Why it was missed:** Computer voices end with a natural pause, so the voice test never showed the fault. The test now cuts it off.
+- **What stays:** The T13 changes are still useful for the words that are misheard, so they were kept.
+- **Not needed now:** A bigger speech model. No download was made.

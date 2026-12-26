@@ -63,6 +63,21 @@ def add_noise(clip: np.ndarray, seed: int) -> np.ndarray:
     return np.clip(samples + noise, -32768, 32767).astype(np.int16)
 
 
+def cut_end(clip: np.ndarray) -> np.ndarray:
+    """End the clip where the voice ends, as letting go of a talk key does.
+
+    Computer voices add a pause at the end. That hid a fault for a whole day: without the
+    pause, the speech model lost the last word.
+    """
+    size = 320
+    levels = [
+        float(np.sqrt(np.mean(clip[i : i + size].astype(np.float64) ** 2)))
+        for i in range(0, len(clip) - size, size)
+    ]
+    loud = [i for i, level in enumerate(levels) if level > 0.05 * max(levels)]
+    return clip[: (loud[-1] + 1) * size]
+
+
 def simplify(actions: list[dict]) -> list[dict]:
     """Ignore what cannot be heard: case, punctuation, "four" or "4", a leading "the"."""
     keep = str.maketrans("", "", ".,!?'’\"-")
@@ -107,7 +122,7 @@ def run_voice(job: tuple[str, bool, list[dict], str | None, bool, bool]) -> list
     old = old_router(ref) if ref else None
     rows = []
     for index, phrase in enumerate(phrases):
-        clip = synthesize(phrase["say"], voice)
+        clip = cut_end(synthesize(phrase["say"], voice))
         if noisy:
             clip = add_noise(clip, index)
         heard = stt.transcribe(clip)

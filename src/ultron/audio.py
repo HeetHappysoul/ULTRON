@@ -21,6 +21,7 @@ _BEEP_DURATION_MS = 80
 _RECORD_TIMEOUT_S = 30.0
 _POLL_SLEEP_S = 0.02
 _MIC_READY_S = 1.0
+_TAIL_S = 0.2  # People let go of the key while still finishing the last word.
 
 
 class PTTState(StrEnum):
@@ -131,6 +132,7 @@ class MicSource:
     def stop(self) -> NDArray[np.int16]:
         """Stop recording and return the int16 samples. The microphone stays set up."""
         if self._recording:
+            time.sleep(_TAIL_S)
             self._recording = False
             try:
                 self._stream.stop()

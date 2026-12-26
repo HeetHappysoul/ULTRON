@@ -26,6 +26,10 @@ _TARGET_SAMPLE_RATE = 16000
 _WARMUP_SAMPLES = _TARGET_SAMPLE_RATE // 2  # 0.5 s of silence at 16 kHz
 _LISTEN_TIMEOUT_S = 30.0
 _POLL_SLEEP_S = 0.02
+# The model needs a pause after the last word to finish it. A talk key ends the recording
+# without one: "open Paint" became "Open page". On 30 real recordings, adding silence took
+# the score from 19 to 29. 0.3 and 0.6 seconds worked equally well.
+_END_PAUSE = _TARGET_SAMPLE_RATE * 4 // 10
 _STRAY_YOU_RE = re.compile(r"^you\s+(?=[A-Z][a-z])")
 
 
@@ -162,7 +166,7 @@ class MoonshineSTT:
         if arr.size == 0:
             return TranscriptResult(text="", engine=self._config.engine, stt_ms=0.0)
 
-        samples = int16_to_float32(arr)
+        samples = int16_to_float32(np.concatenate([arr, np.zeros(_END_PAUSE, np.int16)]))
         start_ns = time.perf_counter_ns()
         transcript = self._transcriber.transcribe_without_streaming(
             samples, _TARGET_SAMPLE_RATE
