@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from ultron.paint import MOODS, BarPicture, EdgePicture, VoiceBars, Words
+from ultron.paint import BarPicture, EdgePicture, Spot, VoiceTrail, Words
 
 _SHOW_S = 4.0  # How long a finished reply stays up.
 _MAX_SAID = 60
@@ -28,8 +28,9 @@ class BarView:
     stay_s: float | None = _SHOW_S  # None means until something else happens.
 
 
-LISTENING = BarView("listening", "Speak, then let go", "Listening", None)
-THINKING = BarView("thinking", "One moment", "", None)
+# No words: the moving line of your voice says it, and there is nothing to read.
+LISTENING = BarView("listening", "", "", None)
+THINKING = BarView("thinking", "", "", None)
 _PROBLEMS = frozenset(
     {
         "failed",
@@ -44,9 +45,9 @@ _PROBLEMS = frozenset(
 
 
 def working_on(task: str) -> BarView:
-    """Shown while Ultron controls the PC. The screen edge glows too."""
+    """Shown while Ultron controls the PC. The screen edge turns dark too."""
     task = _shorten(task, _MAX_REPLY)
-    return BarView("working", task[:1].upper() + task[1:], "Working. Esc stops", None)
+    return BarView("working", task[:1].upper() + task[1:], "", None)
 
 
 def _shorten(text: str, limit: int) -> str:
@@ -57,19 +58,16 @@ def _shorten(text: str, limit: int) -> str:
 def view_for(
     status: str, reply: str, said: str = "", *, answer_s: float = 10.0
 ) -> BarView:
-    """Choose what to show for one reply."""
-    small = f"“{_shorten(said, _MAX_SAID)}”" if said else ""
+    """Choose what to show for one reply. What was heard matters only if it went wrong."""
     main = _shorten(reply, _MAX_REPLY)
     if status == "ask":
-        hint = "say yes or no"
-        return BarView(
-            "question", main, f"{small}  {hint}" if small else hint, answer_s
-        )
+        return BarView("question", main, "Yes or no?", answer_s)
     if status == "listening":
         return BarView("question", main, "Say a command", answer_s)
     if status in _PROBLEMS:
-        return BarView("problem", main, small, _SHOW_S + 1)
-    return BarView("done", main, small)
+        heard = f"“{_shorten(said, _MAX_SAID)}”" if said else ""
+        return BarView("problem", main, heard, _SHOW_S + 1)
+    return BarView("done", main)
 
 
 class Bar(Protocol):
@@ -100,21 +98,22 @@ class NoBar:
         """Do nothing."""
 
 
-_MAX_WIDTH = 520
-_MIN_WIDTH = 250
-_LEFT = 62  # Room for the moving voice bars.
-_PAD = 20
-_ROW_GAP = 3
+_MAX_WIDTH = 460
+_PAD_X = 20
+_PAD_Y = 11
+_ROW_GAP = 2
+_TRAIL = (118, 22)  # Width and height of the voice line.
+_DOTS = (30, 12)
 _GAP = 22  # Distance from the taskbar.
 _FRAME_S = 1 / 30
 _IDLE_S = 0.25
-_RISE = 12  # The bar slides up this far as it appears.
+_RISE = 8  # The bar slides up this far as it appears.
 _EDGE_MIN_S = 1.4  # Most commands take 0.2 s, too short to notice.
 _EDGE_FADE_S = 0.5
 
 
 class VoiceBar:
-    """The real bar and the glowing screen edge, drawn on their own thread.
+    """The real bar and the dark screen edge, drawn on their own thread.
 
     A window belongs to the thread that made it, so other threads just leave a message,
     and the drawing thread picks it up.
@@ -205,17 +204,16 @@ class _Drawing:
         self._edge = EdgePicture(*overlay.screen_size(), scale)
         self._strips = {name: overlay.Overlay() for name in self._edge.places}
         self.windows = (self._bar.window, *(s.window for s in self._strips.values()))
-        self._big = overlay.Lettering(round(15.5 * scale), 400)
-        self._little = overlay.Lettering(round(12.5 * scale), 600)
+        self._big = overlay.Lettering(round(14 * scale), 400)
+        self._little = overlay.Lettering(round(12 * scale), 400)
         self._moves = overlay.animations_on()
-        self._stripes = VoiceBars()
+        self._trail = VoiceTrail()
         self._picture: BarPicture | None = None
         self._view: BarView | None = None
         self._until: float | None = None
         self._away_until = 0.0
         self._edge_until = 0.0
         self._bar_alpha = self._edge_alpha = 0.0
-        self._kind = "done"
         self._last = time.monotonic()
 
     def _px(self, size: float) -> int:
@@ -233,7 +231,9 @@ class _Drawing:
             busy = self._view is not None or self._bar_alpha > 0 or self._edge_alpha > 0
             due = self._last + _FRAME_S - time.monotonic()
             try:
-                message = self._messages.get(timeout=max(0.001, due) if busy else _IDLE_S)
+                message = self._messages.get(
+                    timeout=max(0.001, due) if busy else _IDLE_S
+                )
                 while True:
                     if isinstance(message, _Close):
                         return
@@ -270,6 +270,8 @@ class _Drawing:
         self._until = None if stay is None else max(now, self._away_until) + stay
         if view is None:
             return
+        if view.kind == "listening":
+            self._trail.reset()
         if view.kind == "working":
             self._edge_until = now + _EDGE_MIN_S
         self._picture = self._prepare(view)
@@ -277,30 +279,52 @@ class _Drawing:
             self._bar.raise_up()
 
     def _prepare(self, view: BarView) -> BarPicture:
-        """Lay out the words. The bar is as wide as they need."""
+        """Lay out one view. The bar is only as large as what it shows."""
         px = self._px
+        pad_x, pad_y = px(_PAD_X), px(_PAD_Y)
+        moving = {"listening": _TRAIL, "thinking": _DOTS, "working": _DOTS}.get(
+            view.kind
+        )
+        moving_w, moving_h = (px(moving[0]), px(moving[1])) if moving else (0, 0)
         badge = self._little.draw(self._badge, px(200)) if self._badge else None
-        side = badge.shape[1] + px(18) if badge is not None else 0
-        room = px(_MAX_WIDTH - _LEFT - _PAD) - side
-        small = self._little.draw(view.small, room) if view.small else None
-        main = self._big.draw(view.main, room)
-        rows = [ink for ink in (small, main) if ink is not None]
-        text_w = max(ink.shape[1] for ink in rows)
-        text_h = sum(ink.shape[0] for ink in rows) + px(_ROW_GAP) * (len(rows) - 1)
-        width = max(px(_MIN_WIDTH), px(_LEFT + _PAD) + text_w + side)
-        height = max(px(62), text_h + px(24))
-        top = (height - text_h) // 2
-        words = []
-        if small is not None:
-            words.append(Words(small, px(_LEFT), top, 0.55))
-            top += small.shape[0] + px(_ROW_GAP)
-        shines = self._moves and view.kind in ("thinking", "working")
-        words.append(Words(main, px(_LEFT), top, 0.95, shimmer=shines))
+        badge_w = badge.shape[1] + px(14) if badge is not None else 0
+
+        room = px(_MAX_WIDTH) - 2 * pad_x - moving_w - badge_w
+        rows = []
+        if view.main:
+            rows.append((self._big.draw(view.main, room), 0.94))
+        if view.small:
+            rows.append((self._little.draw(view.small, room), 0.45))
+        text_w = max((ink.shape[1] for ink, _strength in rows), default=0)
+        text_h = sum(ink.shape[0] for ink, _strength in rows) + px(_ROW_GAP) * (
+            len(rows) - 1
+        )
+        gap = px(12) if moving and rows else 0
+
+        width = 2 * pad_x + moving_w + gap + text_w + badge_w
+        below = px(5) if view.kind == "question" else 0  # Room for the time line.
+        height = max(px(42), text_h + 2 * pad_y + below)
+        words, left, top = [], pad_x + moving_w + gap, (height - below - text_h) // 2
+        for ink, strength in rows:
+            words.append(Words(ink, left, top, strength))
+            top += ink.shape[0] + px(_ROW_GAP)
         if badge is not None:
-            left = width - px(_PAD) - badge.shape[1]
-            words.append(Words(badge, left, (height - badge.shape[0]) // 2, 0.45))
-        accent = MOODS[view.kind].colours
-        return BarPicture(width, height, self._scale, words, accent)
+            place = width - pad_x - badge.shape[1]
+            words.append(Words(badge, place, (height - badge.shape[0]) // 2, 0.45))
+        spot = (
+            Spot(pad_x + moving_w // 2, height // 2, moving_w, moving_h)
+            if moving
+            else None
+        )
+        listening = view.kind == "listening"
+        return BarPicture(
+            width,
+            height,
+            self._scale,
+            words,
+            trail=spot if listening else None,
+            dots=None if listening else spot,
+        )
 
     def _draw_bar(self, now: float, passed: float) -> None:
         shown = self._view is not None
@@ -311,15 +335,15 @@ class _Drawing:
             self._bar.hide()
             return
         view = self._view
-        if view is not None:
-            self._kind = view.kind
-        level = min(1.0, self._level() * 6) if self._kind == "listening" else 0.0
-        clock = now if self._moves else 0.0
-        heights = self._stripes.step(clock, passed, self._kind, level)
+        if view is not None and view.kind == "listening":
+            self._trail.step(passed, self._level() * 5)
+        clock = (
+            now if self._moves else 0.35
+        )  # A moment when all three dots can be seen.
         left = 0.0
         if view is not None and view.kind == "question" and view.stay_s and self._until:
             left = (self._until - now) / view.stay_s
-        pixels = self._picture.frame(clock, MOODS[self._kind], level, heights, left)
+        pixels = self._picture.frame(clock, self._trail, left)
         area_left, _top, area_right, area_bottom = self._system.work_area()
         width, height = self._picture.size
         ease = 1 - (1 - self._bar_alpha) ** 3
@@ -329,7 +353,7 @@ class _Drawing:
         self._bar.paint(pixels, x, y, ease)
 
     def _draw_edge(self, now: float, passed: float) -> None:
-        """Glow around the screen, only while Ultron is controlling the PC."""
+        """Darken the edge of the screen, only while Ultron is controlling the PC."""
         working = self._view is not None and self._view.kind == "working"
         lit = working or now < self._edge_until
         self._edge_alpha += passed / 0.18 if lit else -passed / _EDGE_FADE_S
@@ -338,8 +362,7 @@ class _Drawing:
             for strip in self._strips.values():
                 strip.hide()
             return
-        clock = now if self._moves else 0.0
+        breath = self._edge.breath(now) if self._moves else 1.0
         for name, strip in self._strips.items():
             x, y, _width, _height = self._edge.places[name]
-            pixels = self._edge.frame(name, clock, MOODS["working"], 1.0)
-            strip.paint(pixels, x, y, self._edge_alpha)
+            strip.paint(self._edge.pictures[name], x, y, self._edge_alpha * breath)

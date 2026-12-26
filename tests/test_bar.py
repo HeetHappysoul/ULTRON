@@ -9,7 +9,7 @@ from test_assistant import FakeKeys, FakeMic, World, _loop_config, _session
 from ultron import app
 from ultron.actions import Action, ActionType
 from ultron.bar import LISTENING, THINKING, BarView, NoBar, view_for, working_on
-from ultron.paint import MOODS, BarPicture, EdgePicture, VoiceBars, Words
+from ultron.paint import BarPicture, EdgePicture, Spot, VoiceTrail, Words
 
 
 class FakeBar:
@@ -45,15 +45,20 @@ def test_each_status_has_a_look(status: str, kind: str) -> None:
 
 def test_a_question_says_how_to_answer_and_waits() -> None:
     view = view_for("ask", "Should I close Paint?", "Close Paint", answer_s=10)
-    assert view.small == "“Close Paint”  say yes or no"
+    assert view.small == "Yes or no?"
     assert view.stay_s == 10
 
 
 def test_long_text_is_cut() -> None:
-    view = view_for("done", "word " * 100, "said " * 100)
+    view = view_for("failed", "word " * 100, "said " * 100)
     assert len(view.main) <= 110
     assert view.main.endswith("…")
     assert len(view.small) <= 62
+
+
+def test_what_was_heard_is_shown_only_if_it_went_wrong() -> None:
+    assert view_for("done", "Notepad is open.", "open notepad").small == ""
+    assert view_for("unknown", "Sorry.", "open note bad").small == "“open note bad”"
 
 
 def _run_loop(
@@ -133,52 +138,67 @@ def test_a_screenshot_never_shows_ultron_itself() -> None:
     assert bar.kinds == ["vanished"]
 
 
-def _picture(scale: float = 1.0) -> BarPicture:
-    ink = np.ones((20, 120), dtype=np.float32)
-    words = [Words(ink, 62, 20, 0.95, shimmer=True)]
-    return BarPicture(300, 62, scale, words, MOODS["thinking"].colours)
+def _picture(**moving: Spot) -> BarPicture:
+    words = [Words(np.ones((20, 120), dtype=np.float32), 160, 11, 0.95)]
+    return BarPicture(300, 42, 1.0, words, **moving)
 
 
-@pytest.mark.parametrize("kind", sorted(MOODS))
-def test_every_frame_is_a_picture_windows_accepts(kind: str) -> None:
+def _trail(level: float, frames: int = 60) -> VoiceTrail:
+    trail = VoiceTrail()
+    for _ in range(frames):
+        trail.step(1 / 30, level)
+    return trail
+
+
+_TRAIL, _DOTS = Spot(80, 21, 118, 22), Spot(35, 21, 30, 12)
+
+
+@pytest.mark.parametrize("moving", [{}, {"trail": _TRAIL}, {"dots": _DOTS}])
+def test_every_frame_is_black_and_white_and_valid(moving: dict[str, Spot]) -> None:
     """Colours may never be stronger than alpha, or Windows shows garbage."""
-    picture = _picture()
+    picture = _picture(**moving)
     for now in (0.0, 0.7, 12345.6):
-        frame = picture.frame(now, MOODS[kind], 1.0, [1.0] * 5, left=0.5)
+        frame = picture.frame(now, _trail(1.0), left=0.5)
         assert frame.shape == (picture.size[1], picture.size[0], 4)
-        assert (frame[..., :3].max(axis=2).astype(int) <= frame[..., 3].astype(int) + 1).all()
-        assert frame[0, 0, 3] <= 12  # The light fades out before the window ends.
+        assert (frame[..., 0] <= frame[..., 3]).all()
+        assert (frame[..., 0] == frame[..., 1]).all() and (frame[..., 1] == frame[..., 2]).all()
+        assert frame[0, 0, 3] <= 8  # The shadow fades out before the window ends.
 
 
-def test_the_light_moves_and_follows_the_voice() -> None:
-    picture, mood = _picture(), MOODS["listening"]
-    quiet = picture.frame(1.0, mood, 0.0, [0.2] * 5)
-    assert (quiet != picture.frame(1.5, mood, 0.0, [0.2] * 5)).any()
-    loud = picture.frame(1.0, mood, 1.0, [0.2] * 5)
-    assert loud.astype(int).sum() > quiet.astype(int).sum()
+def test_the_line_follows_the_voice() -> None:
+    picture = _picture(trail=_TRAIL)
+    quiet, loud = (picture.frame(0.0, _trail(level)).astype(int).sum() for level in (0.0, 1.0))
+    assert loud > quiet
 
 
-def test_voice_bars_rise_faster_than_they_fall() -> None:
-    bars = VoiceBars()
-    before = bars.heights[2]
-    for frame in range(6):
-        bars.step(frame / 30, 1 / 30, "listening", 1.0)
-    top = bars.heights[2]
-    assert top > before + 0.15
-    bars.step(0.2, 1 / 30, "listening", 0.0)
-    assert bars.heights[2] > top * 0.6
+def test_the_newest_sound_is_on_the_right_and_travels_left() -> None:
+    trail = _trail(0.0)
+    trail.step(0.06, 1.0)
+    trail.step(0.06, 0.0)
+    where = list(trail.levels).index(1.0)
+    assert where >= trail.COUNT - 1
+    for _ in range(10):
+        trail.step(0.06, 0.0)
+    assert list(trail.levels).index(1.0) < where
+    trail.reset()
+    assert max(trail.levels) == 0  # The last command is not shown again.
 
 
-def test_screen_edge_covers_the_border_and_leaves_the_middle_free() -> None:
+def test_screen_edge_is_a_dark_frame_that_leaves_the_middle_free() -> None:
     edge = EdgePicture(640, 360, 1.0)
+    dark = np.zeros((360, 640), dtype=int)
     covered = np.zeros((360, 640), dtype=int)
     for name, (x, y, width, height) in edge.places.items():
-        frame = edge.frame(name, 3.0, MOODS["working"], 1.0)
-        assert frame.shape == (height, width, 4)
+        picture = edge.pictures[name]
+        assert picture.shape == (height, width, 4)
+        assert (picture[..., 0] <= picture[..., 3]).all()
+        dark[y : y + height, x : x + width] = picture[..., 3]
         covered[y : y + height, x : x + width] += 1
     assert covered.max() == 1  # Strips never overlap.
-    assert covered[0].all() and covered[-1].all() and covered[:, 0].all()
-    assert not covered[28:-28, 28:-28].any()
+    assert (dark[0] == 255).all() and (dark[:, -1] == 255).all()
+    assert (np.diff(dark[180, 8:90]) <= 0).all()  # Softer towards the middle.
+    assert not dark[100:260, 100:540].any()
+    assert (np.abs(np.diff(dark[:, 320])) < 128).sum() > 350  # No hard step between strips.
 
 
 _WATCH_FOCUS = """

@@ -203,3 +203,18 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** med (the human asked the agent to test it)
 - **Result:** see docs/PROGRESS.md, T20.
 - **Undo:** The temporary file is deleted.
+
+## 2026-12-26 15:51 | T20 | Mute the PC's sound while talking
+- **Why:** The human asked for it: music and videos should not reach the microphone.
+- **Command:** `python -m ultron --live` now mutes the default speaker while the talk key is held. Tested by the agent with short mutes of under a second each.
+- **Touches:** The Windows mute switch. The volume level is never changed.
+- **Kill switch:** The sound comes back when the key is let go, on Esc, after 15 seconds, on a microphone error, on Ctrl+C and when the terminal is closed.
+- **Risk:** low
+- **Result:** see docs/PROGRESS.md, T20.
+- **Undo:** `mute_while_talking = false` in `config.toml`. If Ultron is force-killed while the key is held, press the mute key.
+
+## 2026-12-26 15:52 | T20 | Black bar and dark screen edge while typing
+- **Why:** Repeat the focus and typing check with the new look.
+- **Command / Touches / Kill switch / Undo:** The same as "Bar, screen edge and typing together" above, with a new temporary file.
+- **Risk:** med (the human asked the agent to test it)
+- **Result:** see docs/PROGRESS.md, T20.

@@ -18,9 +18,9 @@ A small bar at the bottom of the screen shows what Ultron is doing:
 
 ![The bar after a command](docs/images/bar-done.png)
 
-While it controls the PC, a soft light runs around the edge of the screen. Esc stops it:
+While it controls the PC, the edge of the screen turns dark. Esc stops it:
 
-![The screen edge glowing while Ultron works](docs/images/screen-edge.png)
+![The dark screen edge while Ultron works](docs/images/screen-edge.png)
 
 This is real output from practice mode, where Ultron says what it would do and touches nothing. The left column is what was typed:
 
@@ -61,7 +61,8 @@ flowchart LR
 | `src/ultron/boxes.py` | Finds the text box you name, such as "the search box" |
 | `src/ultron/meaning.py` | Matches new wordings to known commands by meaning, with a small offline model |
 | `src/ultron/sounds.py` | Matches misheard app names by sound, with changes common in Indian English |
-| `src/ultron/bar.py` | The on-screen bar and the glowing screen edge: when they appear and what they say |
+| `src/ultron/bar.py` | The on-screen bar and the dark screen edge: when they appear and what they say |
+| `src/ultron/quiet.py` | Mutes the PC while you talk, and always brings the sound back |
 | `src/ultron/paint.py` | Draws both as plain pixels, without touching Windows |
 | `src/ultron/overlay.py` | See-through windows that can never be clicked or take focus |
 | `src/ultron/router.py` | The original strict rules, checked before anything looser |
@@ -97,7 +98,7 @@ When you trust it, let it act:
 .venv\Scripts\python -m ultron --live --hands-free   # say "Ultron, ..." instead of holding a key
 ```
 
-Esc stops the current action or speech. Ctrl+C quits. To use another talk key, change `ptt_key` in `config.toml`. Add `--no-bar` to hide the on-screen bar. Ultron can open and close any app in your Start menu by name. Add your own websites in `config.toml`.
+Esc stops the current action or speech. Ctrl+C quits. To use another talk key, change `ptt_key` in `config.toml`. Add `--no-bar` to hide the on-screen bar. While you hold the key, the PC's sound is muted, so music does not reach the microphone. Set `mute_while_talking = false` to turn that off. Ultron can open and close any app in your Start menu by name. Add your own websites in `config.toml`.
 
 ### Things to say
 
@@ -163,7 +164,7 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - These scores were measured while the computer voices still ended with a natural pause. The test now cuts that off, as a talk key does. Blind set 3 keeps its clean score with the fix (62 right) and drops to 28 without it. The noisy practice set fell from 36 to 31 of 38 on this harder test.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 678 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser.
+**Unit tests:** 684 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser.
 
 Run it yourself:
 
@@ -207,7 +208,7 @@ AI tools write much of this code, under rules I enforce. [AGENTS.md](AGENTS.md) 
 
 Tests and lint must pass before a task is pushed, and decisions are written down in `docs/`.
 
-The motion of the bar is adapted from [Bol](https://github.com/mehulmpt/bol), a voice assistant for the Mac (MIT licence). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The idea of this project came from [Bol](https://github.com/mehulmpt/bol), a voice assistant for the Mac (MIT licence). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Licence
 

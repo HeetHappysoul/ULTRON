@@ -61,6 +61,7 @@ def _audio_config(*, beep: bool = False) -> AudioConfig:
         min_duration_s=0.3,
         max_duration_s=15.0,
         beep=beep,
+        mute_while_talking=True,
     )
 
 

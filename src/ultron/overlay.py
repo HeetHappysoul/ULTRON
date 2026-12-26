@@ -134,6 +134,7 @@ class Overlay:
             None,
         )
         self._canvas: _Canvas | None = None
+        self._painted: NDArray[np.uint8] | None = None
         self.shown = False
 
     def paint(
@@ -146,7 +147,10 @@ class Overlay:
             if canvas is not None:
                 canvas.close()
             canvas = self._canvas = _Canvas(self._gdi, width, height)
-        canvas.pixels[:] = pixels
+            self._painted = None
+        if pixels is not self._painted:  # A picture that only fades needs no copying.
+            canvas.pixels[:] = pixels
+            self._painted = pixels
         blend = _Blend(0, 0, round(255 * min(1.0, max(0.0, alpha))), _CORNER_ALPHA)
         self._user.UpdateLayeredWindow(
             self.window,

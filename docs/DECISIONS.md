@@ -281,3 +281,15 @@
 - **Choice:** The executor gives a signal right before it touches the PC. The edge glows from then until the work ends, for at least 1.4 seconds.
 - **Why:** It should mean one thing: Ultron is in control now. It stays dark while listening and in practice mode.
 - **Screenshots:** The bar and edge disappear first, so they are not in the picture.
+
+## 2026-12-26 | T20 | Black and white only
+- **Choice:** A small black pill with a white line of the real voice while listening, three dots while thinking, and only the reply afterwards. What was heard is shown only when something went wrong. This replaces the coloured bar from earlier the same day.
+- **Why:** The human found the colours generic and asked for minimal black. Makers of other voice tools also say such a bar should stay almost invisible.
+- **Screen edge:** A black frame with soft shade inside it, instead of coloured light. A thin light line keeps it visible on dark apps. It is drawn once and only its strength changes.
+- **Cost:** 5% of one core while listening, 18% before.
+
+## 2026-12-26 | T20 | Mute the PC while the key is held
+- **Choice:** Mute the default speaker right after the beep, and bring the sound back when the key is let go. If the user had muted the PC before, it stays muted.
+- **Why:** Music and videos would otherwise reach the microphone. The human noticed another voice tool doing this, and Wispr Flow does it on Windows by default.
+- **Limits:** Only with the talk key and `--live`. Hands-free listens all the time, so it would keep the PC silent. If Ultron is force-killed while the key is held, the PC stays muted until the mute key is pressed.
+- **No new package:** Windows' own sound interface is called directly.

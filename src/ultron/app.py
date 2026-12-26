@@ -32,6 +32,7 @@ from ultron.config import Config, ConfigError, load_config
 from ultron.executor import Executor, OSBackend, _DryRunOnlyBackend
 from ultron.hotkeys import HotkeyListener, is_known_key
 from ultron.meaning import MeaningMatcher, cache_path, download_model, load_embedder
+from ultron.quiet import Quiet, restore_if_closed
 from ultron.speech import SapiSpeaker, SilentSpeaker, Speaker
 from ultron.stt import MoonshineSTT, STTEngine, STTError
 from ultron.telemetry import LatencyLogger, LatencyTracker
@@ -161,7 +162,12 @@ class Session:
             self.ended = True
 
 
-def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) -> None:
+def run_push_to_talk(
+    session: Session,
+    config: Config,
+    cancel: threading.Event,
+    quiet: Quiet | None = None,
+) -> None:
     """Hold the key, speak, let go. Esc stops speech, typing and recording."""
     if not is_known_key(config.audio.ptt_key):
         raise ConfigError(f"[audio].ptt_key is not a key: {config.audio.ptt_key!r}")
@@ -181,7 +187,7 @@ def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) 
     source = MicSource(config.audio.sample_rate, config.audio.channels)
     source.prepare()
     _connect_level(session.bar, lambda: loudness(source.latest))
-    ptt = PushToTalk(source, config.audio)
+    ptt = PushToTalk(source, config.audio, quiet=quiet)
     worker = PTTWorker(
         ptt,
         events,
@@ -374,6 +380,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     speaker: Speaker = SilentSpeaker()
     bar: Bar = NoBar()
     stt: STTEngine | None = None
+    quiet: Quiet | None = None
     try:
         config = load_config(args.config)
         if args.get_model:
@@ -420,7 +427,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.hands_free:
             run_hands_free(session, config, cancel)
         else:
-            run_push_to_talk(session, config, cancel)
+            # Practice mode leaves the PC alone, its sound included.
+            if args.live and config.audio.mute_while_talking:
+                quiet = Quiet()
+                keep = restore_if_closed(quiet)  # noqa: F841 - Windows still calls it
+            run_push_to_talk(session, config, cancel, quiet)
     except KeyboardInterrupt:
         speaker.stop()
         print("Stopped.", flush=True)
@@ -429,6 +440,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     finally:
+        if quiet is not None:
+            quiet.restore()
         speaker.close()
         bar.close()
         if isinstance(stt, MoonshineSTT):

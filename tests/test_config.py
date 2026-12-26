@@ -37,7 +37,7 @@ _VALID_AUDIO = (
     'ptt_key = "ctrl_r"\n'
     "min_duration_s = 0.3\n"
     "max_duration_s = 15.0\n"
-    "beep = true\n\n"
+    "beep = true\nmute_while_talking = true\n\n"
 )
 
 _VALID_STT = (
@@ -96,6 +96,7 @@ def test_load_valid_config_and_frozen(tmp_path: Path) -> None:
             min_duration_s=0.3,
             max_duration_s=15.0,
             beep=True,
+        mute_while_talking=True,
         ),
         stt=STTConfig(
             engine="moonshine",
@@ -157,6 +158,7 @@ def test_load_repo_root_config() -> None:
         min_duration_s=0.3,
         max_duration_s=15.0,
         beep=True,
+        mute_while_talking=True,
     )
     assert cfg.stt == STTConfig(
         engine="moonshine",
@@ -230,7 +232,7 @@ def test_unknown_section_raises_config_error(tmp_path: Path) -> None:
         + _VALID_EXECUTOR
         + _VALID_APPS
         + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\n'
-        'min_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = true\nextra = 1\n\n'
+        'min_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = true\nmute_while_talking = true\nextra = 1\n\n'
         + _VALID_STT + _VALID_NEW,
         '[app]\nlog_level = "INFO"\n\n'
         '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
@@ -338,12 +340,12 @@ def test_missing_section_or_key_raises_config_error(
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + _VALID_APPS
-        + '[audio]\nsample_rate = 0\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = true\n\n'
+        + '[audio]\nsample_rate = 0\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = true\nmute_while_talking = true\n\n'
         + _VALID_STT + _VALID_NEW,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + _VALID_APPS
-        + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 5.0\nmax_duration_s = 1.0\nbeep = true\n\n'
+        + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 5.0\nmax_duration_s = 1.0\nbeep = true\nmute_while_talking = true\n\n'
         + _VALID_STT + _VALID_NEW,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR

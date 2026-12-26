@@ -2,9 +2,10 @@
 
 ## Bol
 
-The motion of the voice bars and the turning border light in `src/ultron/paint.py` are
-adapted from [Bol](https://github.com/mehulmpt/bol) (`src/swift/hud/hud.swift`), rewritten
-from Swift for Windows with other colours and proportions.
+An earlier version of `src/ultron/paint.py` (commit `c4273e3`) adapted the motion of the
+voice bars and the turning border light from [Bol](https://github.com/mehulmpt/bol)
+(`src/swift/hud/hud.swift`), rewritten from Swift. The current version is drawn differently,
+but the earlier one is still in the history of this repository.
 
 > MIT License
 >

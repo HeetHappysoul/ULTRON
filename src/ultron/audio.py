@@ -14,10 +14,12 @@ from numpy.typing import NDArray
 
 from ultron.config import AudioConfig, Config, load_config
 from ultron.hotkeys import HotkeyListener
+from ultron.quiet import Quiet
 
 _START_BEEP_HZ = 880
 _STOP_BEEP_HZ = 660
 _BEEP_DURATION_MS = 80
+_BEEP_WAIT_S = 0.3
 _RECORD_TIMEOUT_S = 30.0
 _POLL_SLEEP_S = 0.02
 _MIC_READY_S = 1.0
@@ -41,9 +43,9 @@ class AudioSource(Protocol):
     def wait_ready(self, timeout: float) -> bool: ...
 
 
-def _play_beep(freq_hz: int, duration_ms: int) -> None:
+def _play_beep(freq_hz: int, duration_ms: int) -> threading.Thread | None:
     if sys.platform != "win32":
-        return
+        return None
 
     def _beep() -> None:
         try:
@@ -53,7 +55,9 @@ def _play_beep(freq_hz: int, duration_ms: int) -> None:
         except (RuntimeError, OSError):
             pass
 
-    threading.Thread(target=_beep, daemon=True).start()
+    thread = threading.Thread(target=_beep, daemon=True)
+    thread.start()
+    return thread
 
 
 class MicSource:
@@ -159,7 +163,11 @@ class PushToTalk:
         clock: Callable[[], float] = time.monotonic,
         cancel_event: threading.Event | None = None,
         beep_fn: Callable[[int, int], None] | None = None,
+        quiet: Quiet | None = None,
     ) -> None:
+        """quiet: mutes the PC while the key is held. None leaves the sound alone."""
+        self._quiet = quiet
+        self._beep: threading.Thread | None = None
         self._source = source
         self._config = config.audio if isinstance(config, Config) else config
         self._clock = clock
@@ -184,7 +192,7 @@ class PushToTalk:
         if self._beep_fn is not None:
             self._beep_fn(freq_hz, _BEEP_DURATION_MS)
         else:
-            _play_beep(freq_hz, _BEEP_DURATION_MS)
+            self._beep = _play_beep(freq_hz, _BEEP_DURATION_MS)
 
     def press(self) -> bool:
         """Start recording if IDLE. The beep means the microphone is already on.
@@ -206,6 +214,26 @@ class PushToTalk:
             self._state = PTTState.RECORDING
         return True
 
+    def hush(self) -> None:
+        """Mute the PC's sound, once the beep has been heard."""
+        if self._quiet is None:
+            return
+        if self._beep is not None:
+            self._beep.join(_BEEP_WAIT_S)
+        with self._lock:
+            if self._state is PTTState.RECORDING:
+                self._quiet.hush()
+
+    def _stop_source(self) -> NDArray[np.int16]:
+        """Stop recording. The sound comes back even if the microphone fails."""
+        try:
+            return self._source.stop()
+        finally:
+            self._state = PTTState.IDLE
+            self._started_at = None
+            if self._quiet is not None:
+                self._quiet.restore()
+
     def release(self) -> NDArray[np.int16] | None:
         """Stop recording and return clip, or None if cancelled or too short."""
         with self._lock:
@@ -215,9 +243,7 @@ class PushToTalk:
                 self._started_at if self._started_at is not None else self._clock()
             )
             duration = self._clock() - started_at
-            clip = self._source.stop()
-            self._state = PTTState.IDLE
-            self._started_at = None
+            clip = self._stop_source()
 
         self._emit_beep(_STOP_BEEP_HZ)
 
@@ -239,9 +265,7 @@ class PushToTalk:
             cancelled = self.cancel_event.is_set()
             if not cancelled and elapsed < self._config.max_duration_s:
                 return None
-            clip = self._source.stop()
-            self._state = PTTState.IDLE
-            self._started_at = None
+            clip = self._stop_source()
 
         self._emit_beep(_STOP_BEEP_HZ)
         if cancelled:
@@ -254,9 +278,7 @@ class PushToTalk:
         stopped = False
         with self._lock:
             if self._state is PTTState.RECORDING:
-                self._source.stop()
-                self._state = PTTState.IDLE
-                self._started_at = None
+                self._stop_source()
                 stopped = True
         if stopped:
             self._emit_beep(_STOP_BEEP_HZ)
@@ -292,8 +314,10 @@ class PTTWorker:
         if event == "press":
             if self._on_press is not None:
                 self._on_press()
-            if self._ptt.press() and self._on_listening is not None:
-                self._on_listening()
+            if self._ptt.press():
+                if self._on_listening is not None:
+                    self._on_listening()
+                self._ptt.hush()
             return
         if event == "release":
             was_recording = self._ptt.state is PTTState.RECORDING

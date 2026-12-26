@@ -30,6 +30,7 @@ _EXPECTED_AUDIO_KEYS = frozenset(
         "min_duration_s",
         "max_duration_s",
         "beep",
+        "mute_while_talking",
     }
 )
 _EXPECTED_STT_KEYS = frozenset(
@@ -96,6 +97,7 @@ class AudioConfig:
     min_duration_s: float
     max_duration_s: float
     beep: bool
+    mute_while_talking: bool
 
 
 @dataclass(frozen=True)
@@ -361,6 +363,9 @@ def load_config(path: Path) -> Config:
         min_duration_s=min_duration_s,
         max_duration_s=max_duration_s,
         beep=_require_bool(audio_table, "[audio]", "beep"),
+        mute_while_talking=_require_bool(
+            audio_table, "[audio]", "mute_while_talking"
+        ),
     )
 
     stt_cfg = STTConfig(

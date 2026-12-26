@@ -33,6 +33,7 @@ ptt_key = "f8"
 min_duration_s = 0.3
 max_duration_s = 15.0
 beep = true
+mute_while_talking = true  # Mutes music and videos while you hold the key.
 
 [stt]
 engine = "moonshine"

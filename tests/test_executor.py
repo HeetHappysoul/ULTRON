@@ -65,6 +65,7 @@ def _make_config(
             min_duration_s=0.3,
             max_duration_s=15.0,
             beep=True,
+            mute_while_talking=True,
         ),
         stt=STTConfig(
             engine="moonshine",

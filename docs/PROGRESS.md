@@ -167,3 +167,11 @@
 - Not explained: closing Notepad with two windows failed once for the human. No save question was open when checked later. If an app stays open, its window now comes to the front.
 - `ruff check .` clean and `pytest` 678 passed. No new packages.
 - Needs hardware check: a real microphone, and how the bar and edge look on screen.
+
+## 2026-12-26 | T20 — Changes after the human's review
+- The human did not like the coloured bar and edge, and asked for minimal black and for muting while talking.
+- Bar and screen edge redrawn in black and white. Checked again in real Notepad: 6 of 6 texts exact, never had focus, and 0 of 10 fresh programs took focus.
+- Muting checked on the real speaker: muted 0.1 to 0.3 seconds after the key press, and back after letting go, Ctrl+C and closing the window. The first Ctrl+C and close checks were not valid because the test itself was wrong. They were repeated.
+- Other endings (Esc, too short, too long, microphone error) are covered by tests with a fake speaker.
+- `ruff check .` clean and `pytest` 684 passed. No new packages.
+- Needs hardware check: a real microphone with music playing, and how it looks on screen.
