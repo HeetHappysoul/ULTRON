@@ -210,6 +210,7 @@ def run_push_to_talk(
         while not session.ended:
             if cancel.is_set():
                 session.speaker.stop()
+                session.assistant.put_away()
             too_long = ptt.check_timeout()
             if too_long is not None:
                 clips.put(too_long)
@@ -240,6 +241,7 @@ def run_hands_free(session: Session, config: Config, cancel: threading.Event) ->
         while not session.ended:
             if cancel.is_set():
                 session.speaker.stop()
+                session.assistant.put_away()
                 cancel.clear()
             if session.speaker.busy:
                 deaf_until = time.monotonic() + _ECHO_TAIL_S
@@ -411,6 +413,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         speaker = make_speaker(config, quiet=args.quiet)
         bar = make_bar(config, off=args.no_bar or args.text, live=args.live)
+        if isinstance(bar, VoiceBar):
+            executor.on_numbers = bar.numbers
         session = Session(
             assistant,
             speaker,

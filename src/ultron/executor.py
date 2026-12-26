@@ -12,9 +12,20 @@ from typing import Protocol
 
 from ultron.actions import ASSISTANT_KINDS, Action, ActionType
 from ultron.apps import AppCatalog, InstalledApp, WindowInfo, spoken
+from ultron.bar import NUMBERS_S, Mark
 from ultron.boxes import TextBox, is_search_box, pick_boxes
 from ultron.config import Config, load_config
 from ultron.router import RuleRouter
+from ultron.targets import (
+    MAX_NUMBERS,
+    Target,
+    chosen_number,
+    danger,
+    danger_of_yes,
+    is_agreeing,
+    merge_same,
+    pick_targets,
+)
 from ultron.win_backend import WindowsBackend
 
 _TYPE_CHUNK_SIZE = 16
@@ -42,10 +53,17 @@ class WaitForeground:
 class RequireBrowser:
     """Verify a known browser process is currently in focus."""
 
+    files: bool = False  # File Explorer will do too.
+
 
 @dataclass(frozen=True)
 class RequireAnyWindow:
     """Verify some non-empty window title is currently in focus."""
+
+
+@dataclass(frozen=True)
+class RequireOpenWindow:
+    """Verify a window is in front, not the desktop. Terminals are fine."""
 
 
 @dataclass(frozen=True)
@@ -76,7 +94,7 @@ class OpenUrl:
 
 @dataclass(frozen=True)
 class WindowCommand:
-    """Minimize, maximize or politely close the window in focus."""
+    """Minimize, maximize, snap or politely close the window in focus."""
 
     command: str
 
@@ -127,6 +145,23 @@ class SearchHere:
 
 
 @dataclass(frozen=True)
+class ClickOn:
+    """Find something by name in the window in front and click it."""
+
+    name: str
+    how: str = ""  # double or right. Empty means one normal click.
+    nth: int = 0
+    sure: bool = False
+
+
+@dataclass(frozen=True)
+class ShowNumbers:
+    """Put a number on everything that can be clicked, or take the numbers away."""
+
+    on: bool
+
+
+@dataclass(frozen=True)
 class LockPC:
     """Show the Windows lock screen."""
 
@@ -136,12 +171,15 @@ Step = (
     | WaitForeground
     | RequireBrowser
     | RequireAnyWindow
+    | RequireOpenWindow
     | Hotkey
     | TypeText
     | OpenUrl
     | RequireClosableWindow
     | WindowCommand
     | LockPC
+    | ClickOn
+    | ShowNumbers
     | LaunchInstalled
     | WaitForApp
     | CloseApp
@@ -172,6 +210,20 @@ _FOCUS_WAIT_S = 1.0
 _CONFIRM_WAIT_S = 2.0
 _PAGE_SETTLE_S = 1.0
 _MAX_BOX_NAME = 40
+_FIND_WAIT_S = 2.0  # A menu or page may still be opening.
+_ALIKE_WAIT_S = 0.6  # Give the right name this long before settling for a similar one.
+_ZOOM_KEYS = {"in": ("ctrl", "="), "out": ("ctrl", "-"), "reset": ("ctrl", "0")}
+_NAVIGATE_KEYS = {
+    "back": ("alt", "left"),
+    "forward": ("alt", "right"),
+    "refresh": ("f5",),
+    "next_tab": ("ctrl", "tab"),
+    "previous_tab": ("ctrl", "shift", "tab"),
+    "reopen_tab": ("ctrl", "shift", "t"),
+}
+_SCROLL_KEYS = {
+    "up": ("page_up",), "down": ("page_down",), "top": ("ctrl", "home"), "bottom": ("ctrl", "end"),
+}
 _DESKTOP_TITLE = "program manager"
 _NO_APPS = AppCatalog()
 _BEHIND_WAIT_S = 2.0  # An app that is open but hidden gets this long to come forward.
@@ -265,7 +317,33 @@ def plan(
         return [Hotkey((_MEDIA_KEYS[action.args["control"]],))]
 
     if action.kind is ActionType.SCROLL:
-        return [RequireAnyWindow(), Hotkey((f"page_{action.args['direction']}",))]
+        return [RequireAnyWindow(), Hotkey(_SCROLL_KEYS[action.args["direction"]])]
+
+    if action.kind is ActionType.CLICK:
+        return [
+            ClickOn(
+                action.args["target"],
+                action.args.get("how", ""),
+                int(action.args.get("nth", "0")),
+                "sure" in action.args,
+            )
+        ]
+
+    if action.kind is ActionType.NUMBERS:
+        return [ShowNumbers(action.args["command"] == "show")]
+
+    if action.kind is ActionType.NAVIGATE:
+        return [
+            RequireBrowser(files=action.args["where"] in ("back", "forward", "refresh")),
+            Hotkey(_NAVIGATE_KEYS[action.args["where"]]),
+        ]
+
+    if action.kind is ActionType.ZOOM:
+        return [RequireAnyWindow(), Hotkey(_ZOOM_KEYS[action.args["change"]])]
+
+    if action.kind is ActionType.PRESS_KEY:
+        times = int(action.args.get("times", "1"))
+        return [RequireAnyWindow(), *[Hotkey((action.args["key"],))] * times]
 
     if action.kind is ActionType.EDIT:
         return [RequireAnyWindow(), Hotkey(_EDIT_KEYS[action.args["command"]])]
@@ -276,6 +354,8 @@ def plan(
             return [Hotkey(("win", "d"))]
         if command == "switch":
             return [Hotkey(("alt", "tab"))]
+        if command in ("left", "right"):
+            return [RequireOpenWindow(), WindowCommand(command)]
         if command == "close":
             return [RequireClosableWindow(), WindowCommand("close")]
         return [WindowCommand(command)]
@@ -328,6 +408,12 @@ class OSBackend(Protocol):
 
     def focus_shows(self, text: str) -> bool | None: ...
 
+    def targets(self, *, words: bool = False) -> list[Target]: ...
+
+    def click(self, target: Target, how: str) -> str: ...
+
+    def focused(self) -> Target | None: ...
+
     def foreground_title(self) -> str: ...
 
     def foreground_process(self) -> str: ...
@@ -364,6 +450,11 @@ class Executor:
         self._cancel_event = cancel_event
         self._sleep = sleep
         self._clock = clock
+        self.on_numbers: Callable[[list[Mark]], None] | None = None  # Draws the numbers.
+        self._numbered: list[Target] = []
+        self._numbers_until = 0.0
+        self._numbers_window = 0
+        self._asked: tuple[ClickOn, Target, int] | None = None
 
     def window_count(self, name: str) -> int | None:
         """How many windows an app has open. None in practice mode or if unknown."""
@@ -525,6 +616,138 @@ class Executor:
 
         return "focus timeout"
 
+    @property
+    def choosing(self) -> bool:
+        """True while numbers are on the screen, so a number alone is a command."""
+        return bool(self._numbered) and self._clock() < self._numbers_until
+
+    def forget_numbers(self) -> None:
+        """Take the numbers off the screen."""
+        if self._numbered and self.on_numbers is not None:
+            self.on_numbers([])
+        self._numbered = []
+
+    def _number_these(self, targets: list[Target]) -> None:
+        self._numbered = targets[:MAX_NUMBERS]
+        self._numbers_until = self._clock() + NUMBERS_S
+        self._numbers_window = self._backend.foreground_window()
+        if self.on_numbers is not None:
+            marks = [(n, t.rect[0], t.rect[1]) for n, t in enumerate(self._numbered, start=1)]
+            self.on_numbers(marks)
+
+    def _in_terminal(self) -> bool:
+        proc = self._backend.foreground_process().strip().lower()
+        return proc in {p.lower() for p in self._config.executor.no_type_processes}
+
+    def _show_numbers(self) -> tuple[str, str] | None:
+        self.forget_numbers()
+        if self.on_numbers is None:
+            return ("failed", "numbers need the bar")
+        if self._in_terminal():
+            return ("failed", "clicking in a terminal is blocked")
+        found: list[Target] = []
+
+        def _any() -> bool:
+            found[:] = merge_same(self._backend.targets())
+            return bool(found)
+
+        if self._poll(_any, _FIND_WAIT_S) == "cancelled":
+            return ("cancelled", "cancelled")
+        if not found:
+            return ("failed", "nothing to click")
+        self._number_these(found)
+        return ("choose", str(len(self._numbered)))
+
+    def _find_target(self, step: ClickOn) -> tuple[list[Target], bool] | None:
+        """Look for a name until it appears. None if Esc was pressed."""
+        best: list[Target] = []
+        exact = False
+        started = self._clock()
+
+        def _found() -> bool:
+            nonlocal best, exact
+            for words in (False, True):  # Real buttons first, then plain text.
+                fits, sure = pick_targets(self._backend.targets(words=words), step.name)
+                if fits and sure:
+                    best, exact = fits, True
+                    return True
+                if fits and not best:
+                    best = fits
+            return bool(best) and self._clock() - started >= _ALIKE_WAIT_S
+
+        if self._poll(_found, _FIND_WAIT_S) == "cancelled":
+            return None
+        return best, exact
+
+    def _click_on(self, step: ClickOn) -> tuple[str, str] | None:
+        if self._in_terminal():
+            return ("failed", "clicking in a terminal is blocked")
+        window = self._backend.foreground_window()
+        if step.sure:
+            asked, self._asked = self._asked, None
+            if asked is None or replace(asked[0], sure=True) != step or asked[2] != window:
+                return ("failed", "screen changed")
+            return self._click_target(asked[1], step.how)
+
+        number = chosen_number(step.name) if self.choosing and not step.nth else None
+        if number is not None:
+            if window != self._numbers_window:
+                self.forget_numbers()
+                return ("failed", "screen changed")
+            if not 1 <= number <= len(self._numbered):
+                return ("failed", "no such number")
+            target, exact = self._numbered[number - 1], True
+        else:
+            self.forget_numbers()
+            found = self._find_target(step)
+            if found is None:
+                return ("cancelled", "cancelled")
+            fits, exact = found
+            if step.nth:
+                fits = fits[step.nth - 1 : step.nth]
+            if not fits:
+                return ("failed", "nothing to click")
+            refused = [t for t in fits if danger(t, step.how) == "refuse"]
+            if len(fits) > 1 and len(refused) < len(fits):
+                if self.on_numbers is None:
+                    names = dict.fromkeys(t.name[:_MAX_BOX_NAME] for t in fits if t.name)
+                    return ("failed", f"several things: {', '.join(list(names)[:3])}")
+                self._number_these(fits)
+                return ("choose", str(len(self._numbered)))
+            target = fits[0]
+        self.forget_numbers()
+
+        risk = self._risk(target, step.how)
+        if risk == "refuse":
+            return ("failed", f"will not click: {target.name[:_MAX_BOX_NAME]}")
+        if risk or not exact:
+            self._asked = (step, target, window)
+            return ("confirm", target.name[:_MAX_BOX_NAME])
+        return self._click_target(target, step.how)
+
+    def _risk(self, target: Target, how: str = "") -> str:
+        """What a button does, or for "Yes", what it says yes to."""
+        if how != "right" and is_agreeing(target):
+            around = [text.name for text in self._backend.targets(words=True)]
+            return danger_of_yes([self._backend.foreground_title(), *around])
+        return danger(target, how)
+
+    def _press(self, step: Hotkey) -> tuple[str, str] | None:
+        """Press keys, unless Enter or space would press a button that deletes."""
+        if step.keys in (("enter",), ("space",)):
+            target = self._backend.focused()
+            pressed = target is not None and target.role in ("button", "menu", "link")
+            if target is not None and pressed and self._risk(target) == "refuse":
+                return ("failed", f"will not click: {target.name[:_MAX_BOX_NAME]}")
+        self._backend.hotkey(*step.keys)
+        return None
+
+    def _click_target(self, target: Target, how: str) -> tuple[str, str] | None:
+        if self._cancel_event.is_set():
+            return ("cancelled", "cancelled")
+        problem = self._backend.click(target, how)
+        return ("failed", problem) if problem else None
+
     def _type_and_check(self, text: str) -> tuple[str, str] | None:
         """Type where the cursor is, and never call garbled text done."""
         window = self._backend.foreground_window()
@@ -553,8 +776,7 @@ class Executor:
             self._backend.launch(step.target)
             return None
         if isinstance(step, Hotkey):
-            self._backend.hotkey(*step.keys)
-            return None
+            return self._press(step)
         if isinstance(step, TypeText):
             return self._type_and_check(step.text)
         if isinstance(step, OpenUrl):
@@ -584,6 +806,14 @@ class Executor:
         if isinstance(step, LockPC):
             self._backend.lock()
             return None
+        if isinstance(step, ClickOn):
+            return self._click_on(step)
+        if isinstance(step, ShowNumbers):
+            return self._show_numbers() if step.on else self.forget_numbers()
+        if isinstance(step, RequireOpenWindow):
+            title = self._backend.foreground_title().strip().lower()
+            desktop = not title or title == _DESKTOP_TITLE
+            return ("failed", "no window in focus") if desktop else None
         if isinstance(step, RequireClosableWindow):
             title = self._backend.foreground_title().strip().lower()
             if not title or title == _DESKTOP_TITLE:
@@ -597,6 +827,8 @@ class Executor:
         if isinstance(step, RequireBrowser):
             proc = self._backend.foreground_process().strip().lower()
             allowed = {p.lower() for p in self._config.executor.browser_processes}
+            if step.files:
+                allowed.add("explorer.exe")
             if not proc or proc not in allowed:
                 return ("failed", "no browser in focus")
             return None
@@ -653,7 +885,9 @@ class Executor:
                 detail="dry run",
             )
 
-        if steps and not self._cancel_event.is_set():
+        if action.kind not in (ActionType.CLICK, ActionType.NUMBERS):
+            self.forget_numbers()
+        if steps and not self._cancel_event.is_set() and action.kind is not ActionType.NUMBERS:
             self._on_control(action)
         steps_run = 0
         for step in steps:
@@ -745,6 +979,15 @@ class _DryRunOnlyBackend:
 
     def focus_shows(self, text: str) -> bool | None:
         raise AssertionError("dry-run CLI must never call focus_shows")
+
+    def targets(self, *, words: bool = False) -> list[Target]:
+        raise AssertionError("dry-run CLI must never call targets")
+
+    def click(self, target: Target, how: str) -> str:
+        raise AssertionError("dry-run CLI must never call click")
+
+    def focused(self) -> Target | None:
+        raise AssertionError("dry-run CLI must never call focused")
 
     def foreground_title(self) -> str:
         raise AssertionError("dry-run CLI must never call foreground_title")

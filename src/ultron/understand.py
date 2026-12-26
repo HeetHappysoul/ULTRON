@@ -19,6 +19,7 @@ from ultron.durations import parse_duration
 from ultron.meaning import CLOSE, OPEN, MeaningMatcher
 from ultron.router import RuleRouter, normalize, strip_leading_fillers
 from ultron.sounds import SOUND_SCORE, sounds_like
+from ultron.targets import read_number, split_role
 
 RUN_SCORE = 0.84
 ASK_SCORE = 0.72
@@ -156,6 +157,79 @@ _PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
     (
         {"action": "scroll", "direction": "up"},
         ("scroll up", "scroll back up", "page up"),
+    ),
+    (
+        {"action": "scroll", "direction": "top"},
+        (
+            "scroll to top",
+            "scroll to top of page",
+            "go to top",
+            "go to top of page",
+            "scroll all way up",
+            "back to top",
+        ),
+    ),
+    (
+        {"action": "scroll", "direction": "bottom"},
+        (
+            "scroll to bottom",
+            "scroll to bottom of page",
+            "go to bottom",
+            "go to bottom of page",
+            "scroll all way down",
+            "scroll to end",
+        ),
+    ),
+    (
+        {"action": "navigate", "where": "back"},
+        ("go back", "back", "go back one page", "previous page", "go to previous page"),
+    ),
+    (
+        {"action": "navigate", "where": "forward"},
+        ("go forward", "forward", "go forward one page"),
+    ),
+    (
+        {"action": "navigate", "where": "refresh"},
+        ("refresh", "reload", "refresh page", "reload page", "refresh tab", "reload tab"),
+    ),
+    (
+        {"action": "navigate", "where": "next_tab"},
+        ("next tab", "go to next tab", "switch tab", "switch tabs", "switch to next tab"),
+    ),
+    (
+        {"action": "navigate", "where": "previous_tab"},
+        ("previous tab", "go to previous tab", "switch to previous tab"),
+    ),
+    (
+        {"action": "navigate", "where": "reopen_tab"},
+        ("reopen tab", "reopen closed tab", "reopen last tab", "bring back closed tab"),
+    ),
+    (
+        {"action": "zoom", "change": "in"},
+        ("zoom in", "make text bigger", "make page bigger"),
+    ),
+    (
+        {"action": "zoom", "change": "out"},
+        ("zoom out", "make text smaller", "make page smaller"),
+    ),
+    (
+        {"action": "zoom", "change": "reset"},
+        ("reset zoom", "normal zoom", "zoom to normal", "actual size"),
+    ),
+    (
+        {"action": "numbers", "command": "show"},
+        (
+            "show numbers",
+            "show me numbers",
+            "show number",
+            "numbers",
+            "number everything",
+            "what can i click",
+        ),
+    ),
+    (
+        {"action": "numbers", "command": "hide"},
+        ("hide numbers", "remove numbers", "clear numbers", "no numbers"),
     ),
     (
         {"action": "window", "command": "minimize"},
@@ -485,6 +559,35 @@ _JOIN_RE = re.compile(
 _THEN_WRITE_RE = re.compile(r"^(?:write|right|typed|types)[\s,]+(.+)$", re.IGNORECASE)
 _AND_RE = re.compile(r"\b(?:and|then)\b", re.IGNORECASE)
 _CLAUSE_RE = re.compile(r"[,.;!?]+\s+")
+# "Click" is short and is often heard as something close to it.
+_CLICK_WORD = r"(?:click|clicked|clicks|klick|clique)"
+_CLICK_RE = re.compile(
+    rf"^(?:(?P<how>double|right|left|single) )?{_CLICK_WORD}(?: (?:on|at))? (?P<name>.+)$"
+)
+_TAP_RE = re.compile(r"^(?:tap|press|select|choose)(?: on)? (?P<name>.+)$")
+# These start too many ordinary sentences, so the thing must be named as a button.
+_PRESS_RE = re.compile(
+    r"^(?:push|hit|open|go to|show)(?: on)? (?P<name>.+ (?:button|link|menu|icon|option|checkbox))$"
+)
+_ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth",
+             "ninth", "tenth")
+_ORDINAL_RE = re.compile(rf"^({'|'.join(_ORDINALS)}) (.+)$")
+# "Right" is also a filler word ("alright, right..."), so this is not in _PHRASES.
+_SNAP_RE = re.compile(
+    r"^(?:snap|move|put|push|dock)(?: (?:the|this|my))?(?: (?:window|it|app))?"
+    r"(?: (?:to|on))?(?: the)? (?P<side>left|right)(?: (?:side|half))?(?: of (?:the )?screen)?$"
+)
+_WAIT_RE = re.compile(r" (?:no wait|wait no|no no|actually no|never mind|dont)$")
+_NO_NAME = frozenset(["it", "this", "that", "there", "here", "something", "on it", "one"])
+_KEYS = {
+    "escape": "esc", "esc": "esc", "tab": "tab", "space": "space", "spacebar": "space",
+    "space bar": "space", "up": "up", "down": "down", "left": "left", "right": "right",
+    "home": "home", "end": "end",
+}
+_KEY_RE = re.compile(
+    rf"^(?:press|hit) (?:the )?(?P<key>{'|'.join(sorted(_KEYS, key=len, reverse=True))})"
+    r"(?: (?:arrow|key|arrow key|button))?(?: (?P<times>.+?)(?: times)?)?$"
+)
 _WRITE_DOWN_RE = re.compile(r"^(?:write|note)\s+down\s+(.+)$", re.IGNORECASE)
 _TIMER_RES = (
     re.compile(
@@ -781,6 +884,9 @@ class Understander:
 
         for finder in (
             self._search,
+            self._snap,
+            self._key,
+            self._click,
             self._timer,
             self._switch_named,
             self._open,
@@ -839,6 +945,60 @@ class Understander:
                     action = safe_parse(payload)
                     return self._from_router(action, f"{kind} <query>")
         return None
+
+    def _snap(self, _text: str, norm: str) -> Understanding | None:
+        match = _SNAP_RE.match(norm)
+        if match is None:
+            return None
+        action = parse_action({"action": "window", "command": match["side"]})
+        return Understanding("ok", (action,), "snap <side>")
+
+    def _key(self, _text: str, norm: str) -> Understanding | None:
+        match = _KEY_RE.match(norm)
+        if match is None:
+            return None
+        payload = {"action": "press_key", "key": _KEYS[match["key"]]}
+        if match["times"]:
+            times = {"once": 1, "twice": 2, "thrice": 3}.get(
+                match["times"], read_number(match["times"])
+            )
+            if times is None:
+                return None
+            payload["times"] = str(times)
+        action = safe_parse(payload)
+        if action.kind is ActionType.NONE:
+            return None
+        return Understanding("ok", (action,), "press <key>")
+
+    def _click(self, text: str, norm: str) -> Understanding | None:
+        """ "Click the Sign in button", "double click Downloads", "click the second link"."""
+        match = _CLICK_RE.match(norm) or _TAP_RE.match(norm) or _PRESS_RE.match(norm)
+        if match is None or _TAKEN_BACK_RE.search(norm) or _WAIT_RE.search(norm):
+            return None
+        for join in _JOIN_RE.finditer(text):
+            if self._part(text[join.end() :], close=False) is not None:
+                return None  # "Click File and click Save" is two commands.
+        name = re.sub(r"^(?:the|a|an) ", "", match["name"])
+        payload = {"action": "click"}
+        ordinal = _ORDINAL_RE.match(name)
+        if ordinal:
+            payload["nth"] = str(_ORDINALS.index(ordinal[1]) + 1)
+            name = ordinal[2]
+        if name in _NO_NAME:
+            return Understanding("unknown", rule="click <name>")
+        if match.re is _TAP_RE and not ordinal and not split_role(name)[1]:
+            if len(name.split()) > 3:
+                return None  # "Choose a good name for my project" is just talk.
+            if self._close(norm) is not None:
+                return None  # "Press entered" was meant to be "press enter".
+        payload["target"] = name
+        how = match.groupdict().get("how")
+        if how in ("double", "right"):
+            payload["how"] = how
+        action = safe_parse(payload)
+        if action.kind is ActionType.NONE:
+            return None
+        return Understanding("ok", (action,), "click <name>")
 
     def _timer(self, _text: str, norm: str) -> Understanding | None:
         for pattern in _TIMER_RES:

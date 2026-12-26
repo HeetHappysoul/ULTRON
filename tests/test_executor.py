@@ -402,7 +402,7 @@ def test_cli_prints_dry_run_json(
     assert payload["status"] == "dry_run"
     assert payload["action"] == {"action": "close_tab"}
     assert payload["plan"] == [
-        {"step": "RequireBrowser"},
+        {"step": "RequireBrowser", "files": False},
         {"step": "Hotkey", "keys": ["ctrl", "w"]},
     ]
 

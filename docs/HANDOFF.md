@@ -1,9 +1,9 @@
 # Handoff
 
-- **Current task:** T20 — typing fix, black bar, dark screen edge, muting while talking
-- **Branch:** `task/T20-glow-bar` (from `task/T19-voice-bar`, which is from `main` at `059d81c`)
-- **Done:** Code and tests. 684 tests pass. T00 to T18 are on `main`. T19 is part of this branch.
-- **Exact next step:** Human tries it live, then `APPROVED T20`, which covers T19 too.
+- **Current task:** T21 — click things on the screen by name
+- **Branch:** `task/T21-click-by-name` (from `task/T20-glow-bar`, which includes T19)
+- **Done:** Code, tests and checks on real windows. 773 tests pass. T00 to T18 are on `main`.
+- **Exact next step:** Human tries it live, then `APPROVED T21`, which covers T19 and T20 too.
 - **Waiting on:** That live try. After it, the human records a 30 to 60 second demo for the README.
 - **Open questions:** Why closing Notepad with two windows failed once. Only one session should work on this repository at a time.
 - **Updated:** 2026-12-26 +05:30
@@ -14,3 +14,5 @@
 3. Say "close Notepad" with two windows open. If one stays open, it should come to the front.
 4. Say "take a screenshot". The bar and the dark edge must not be in the picture.
 5. Play music and hold F8. The music should go silent, and come back when you let go.
+6. In a browser, say "click" and the name of a link. Then "show numbers", and say one number.
+7. Right click a file in File Explorer and say "click Delete". It must refuse.

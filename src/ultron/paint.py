@@ -7,6 +7,7 @@ Everything is black and white on purpose: the words and the voice are what matte
 
 import math
 from collections import deque
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -253,3 +254,35 @@ class EdgePicture:
     def breath(now: float) -> float:
         """Slowly breathe between 82% and 100%, so it is clear that work is going on."""
         return 0.91 + 0.09 * math.cos(now * 2.6)
+
+
+def number_tags(
+    marks: Sequence[tuple[int, int, int]], inks: Mapping[int, Array], scale: float
+) -> tuple[NDArray[np.uint8], int, int]:
+    """Small black tags with white numbers. Returns the picture and where it goes."""
+    pad_x, pad_y = round(5 * scale), round(1 * scale)
+    height = max(ink.shape[0] for ink in inks.values()) + 2 * pad_y
+    left = min(x for _n, x, _y in marks)
+    top = min(y for _n, _x, y in marks)
+    right = max(x + inks[n].shape[1] + 2 * pad_x for n, x, _y in marks)
+    bottom = max(y for _n, _x, y in marks) + height
+    picture = np.zeros((bottom - top, right - left, 4), dtype=np.uint8)
+    drawn: dict[int, NDArray[np.uint8]] = {}
+    for number, x, y in marks:
+        if number not in drawn:
+            ink = inks[number]
+            width = ink.shape[1] + 2 * pad_x
+            edge = _rounded(width, height, (0, 0, width, height), 5 * scale, (0, 0))
+            tag = np.zeros((height, width, 4), dtype=np.float32)
+            tag[..., 3] = 0.94 * np.clip(0.5 - edge, 0, 1)
+            line = 0.5 * np.clip(scale / 2 + 0.5 - np.abs(edge + scale / 2), 0, 1)
+            BarPicture._add_white(tag, line)
+            text = np.zeros((height, width), dtype=np.float32)
+            text[pad_y : pad_y + ink.shape[0], pad_x : pad_x + ink.shape[1]] = ink
+            BarPicture._add_white(tag, text)
+            drawn[number] = _bytes(tag)
+        tag = drawn[number]
+        spot = picture[y - top : y - top + height, x - left : x - left + tag.shape[1]]
+        # Later tags cover earlier ones, except in their see-through corners.
+        spot[:] = np.where(tag[..., 3:] >= spot[..., 3:], tag, spot)
+    return picture, left, top

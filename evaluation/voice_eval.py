@@ -40,7 +40,7 @@ def load_sets() -> dict[str, list[dict]]:
     sets = json.loads((ROOT / "evaluation/phrases.json").read_text(encoding="utf-8"))
     for path in sorted((ROOT / "evaluation").glob("blind_*.json")):
         sets[path.stem] = json.loads(path.read_text(encoding="utf-8"))
-    for name in ("apps", "boxes"):
+    for name in ("apps", "boxes", "clicks"):
         path = ROOT / f"evaluation/{name}.json"
         sets[name] = json.loads(path.read_text(encoding="utf-8"))
     return sets

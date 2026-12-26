@@ -11,8 +11,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from ultron.paint import BarPicture, EdgePicture, Spot, VoiceTrail, Words
+from ultron.paint import BarPicture, EdgePicture, Spot, VoiceTrail, Words, number_tags
 
+NUMBERS_S = 20.0  # How long numbers stay on the screen.
+Mark = tuple[int, int, int]  # A number, and where it goes on the screen.
 _SHOW_S = 4.0  # How long a finished reply stays up.
 _MAX_SAID = 60
 _MAX_REPLY = 110
@@ -62,6 +64,8 @@ def view_for(
     main = _shorten(reply, _MAX_REPLY)
     if status == "ask":
         return BarView("question", main, "Yes or no?", answer_s)
+    if status == "choose":
+        return BarView("question", main, "Or press Esc", NUMBERS_S)
     if status == "listening":
         return BarView("question", main, "Say a command", answer_s)
     if status in _PROBLEMS:
@@ -79,6 +83,8 @@ class Bar(Protocol):
 
     def vanish(self, seconds: float) -> None: ...
 
+    def numbers(self, marks: list[Mark]) -> None: ...
+
     def close(self) -> None: ...
 
 
@@ -92,6 +98,9 @@ class NoBar:
         """Do nothing."""
 
     def vanish(self, seconds: float) -> None:
+        """Do nothing."""
+
+    def numbers(self, marks: list[Mark]) -> None:
         """Do nothing."""
 
     def close(self) -> None:
@@ -127,7 +136,7 @@ class VoiceBar:
         self._messages: queue.Queue[_Message] = queue.Queue()
         self._ready = threading.Event()
         self.error: Exception | None = None
-        self.windows: tuple[int, ...] = ()  # The bar first, then the four edges.
+        self.windows: tuple[int, ...] = ()  # The bar, the four edges, the numbers.
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -148,6 +157,10 @@ class VoiceBar:
         gone = threading.Event()
         self._messages.put(_Vanish(seconds, gone))
         gone.wait(0.5)
+
+    def numbers(self, marks: list[Mark]) -> None:
+        """Put numbers on the screen. An empty list takes them away."""
+        self._messages.put(_Numbers(tuple(marks)))
 
     def close(self) -> None:
         """Remove the bar."""
@@ -182,7 +195,12 @@ class _Close:
     pass
 
 
-_Message = BarView | _Vanish | _Close | None
+@dataclass(frozen=True)
+class _Numbers:
+    marks: tuple[Mark, ...]
+
+
+_Message = BarView | _Vanish | _Numbers | _Close | None
 
 
 class _Drawing:
@@ -202,8 +220,12 @@ class _Drawing:
         scale = self._scale = overlay.screen_scale()
         self._bar = overlay.Overlay()
         self._edge = EdgePicture(*overlay.screen_size(), scale)
+        self._tags = overlay.Overlay()
         self._strips = {name: overlay.Overlay() for name in self._edge.places}
-        self.windows = (self._bar.window, *(s.window for s in self._strips.values()))
+        self.windows = (self._bar.window, *(s.window for s in self._strips.values()),
+                        self._tags.window)
+        self._tags_until = 0.0
+        self._bold = overlay.Lettering(round(13 * scale), 600)
         self._big = overlay.Lettering(round(14 * scale), 400)
         self._little = overlay.Lettering(round(12 * scale), 400)
         self._moves = overlay.animations_on()
@@ -220,8 +242,9 @@ class _Drawing:
         return round(size * self._scale)
 
     def close(self) -> None:
-        for window in (self._bar, *self._strips.values()):
+        for window in (self._bar, self._tags, *self._strips.values()):
             window.close()
+        self._bold.close()
         self._big.close()
         self._little.close()
 
@@ -246,13 +269,30 @@ class _Drawing:
             self._last = now
             if self._until is not None and now >= self._until:
                 self._change(None, now)
+            if self._tags.shown and now >= self._tags_until:
+                self._tags.hide()
             self._system.handle_messages()
             if now >= self._away_until:
                 self._draw_bar(now, passed)
                 self._draw_edge(now, passed)
 
-    def _take(self, message: "BarView | _Vanish | None") -> None:
+    def _number(self, marks: tuple[Mark, ...], now: float) -> None:
+        """Draw every number in one picture, so they appear together."""
+        self._tags.hide()
+        if not marks:
+            return
+        inks = {number: self._bold.draw(str(number), self._px(60)) for number, _x, _y in marks}
+        picture, x, y = number_tags(marks, inks, self._scale)
+        self._tags.paint(picture, x, y)
+        self._tags_until = now + NUMBERS_S
+        if self._bar.shown:
+            self._bar.raise_up()
+
+    def _take(self, message: "BarView | _Vanish | _Numbers | None") -> None:
         now = time.monotonic()
+        if isinstance(message, _Numbers):
+            self._number(message.marks, now)
+            return
         if not isinstance(message, _Vanish):
             self._change(message, now)
             return
@@ -260,7 +300,7 @@ class _Drawing:
         self._bar_alpha = self._edge_alpha = 0.0
         self._edge_until = 0.0
         self._away_until = now + message.seconds
-        for window in (self._bar, *self._strips.values()):
+        for window in (self._bar, self._tags, *self._strips.values()):
             window.hide()
         message.gone.set()
 

@@ -1,11 +1,17 @@
+import contextlib
+import ctypes
 import os
 import sys
 import time
 import webbrowser
+from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 from ultron.apps import InstalledApp, WindowInfo, owns_window
 from ultron.boxes import BoxFinder, TextBox
+from ultron.hotkeys import OWN_KEY
+from ultron.targets import Rect, Target, TargetFinder
 
 _KEY_ALIASES: dict[str, str] = {
     "control": "ctrl",
@@ -26,12 +32,17 @@ _INPUT_SETTLE_S = 0.02
 # Windows 11 Notepad repeats or drops letters that arrive faster than it can read them:
 # "Hello World" became "ello ddddd". Exact tries out of 6: 0 at 3 ms, 5 at 6 ms, 6 at 12 ms.
 _LETTER_GAP_S = 0.016
+# The desktop and the taskbar belong to File Explorer, but are not its menus.
+_NOT_MENUS = frozenset(
+    ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "tooltips_class32"]
+)
+_SNAP_PICKER = "XamlExplorerHostIslandWindow"
+_PICKER_WAIT_S = 0.8
 _UNUSED_KEY = 0xE8  # Listed as unassigned by Microsoft.
 
 
 def _send_text(text: str) -> None:
     """Send characters instead of keys (SendInput with KEYEVENTF_UNICODE)."""
-    import ctypes
     from ctypes import wintypes
 
     class _KeyInput(ctypes.Structure):
@@ -72,6 +83,18 @@ def _window_app_id(hwnd: int) -> str:
         return ""
 
 
+@contextlib.contextmanager
+def _real_pixels() -> Iterator[None]:
+    """Use true screen positions on a scaled display, only for this block."""
+    change = ctypes.windll.user32.SetThreadDpiAwarenessContext
+    change.restype, change.argtypes = ctypes.c_void_p, (ctypes.c_void_p,)
+    before = change(ctypes.c_void_p(-4))
+    try:
+        yield
+    finally:
+        change(before)
+
+
 class WindowsBackend:
     """Real Windows OSBackend using pywin32, pynput, os.startfile, and webbrowser."""
 
@@ -95,6 +118,7 @@ class WindowsBackend:
         self._key_code_cls = keyboard.KeyCode
         self._controller = keyboard.Controller()
         self._boxes: BoxFinder | None = None
+        self._target_finder: TargetFinder | None = None
 
     def _resolve_key(self, name: str) -> Any:
         normalized = name.strip().lower()
@@ -124,6 +148,12 @@ class WindowsBackend:
         """Press a chord of keys using pynput keyboard Controller."""
         if not keys:
             raise ValueError("hotkey requires at least one key")
+        if keys == ("esc",):
+            # Marked as our own, because a real Esc is the user's way to stop Ultron.
+            escape, up = self._win32con.VK_ESCAPE, self._win32con.KEYEVENTF_KEYUP
+            self._win32api.keybd_event(escape, 1, 0, OWN_KEY)
+            self._win32api.keybd_event(escape, 1, up, OWN_KEY)
+            return
         resolved = [self._resolve_key(key) for key in keys]
         modifiers, final_key = resolved[:-1], resolved[-1]
         with self._controller.pressed(*modifiers):
@@ -155,10 +185,25 @@ class WindowsBackend:
             self._win32gui.ShowWindow(hwnd, self._win32con.SW_MINIMIZE)
         elif command == "maximize":
             self._win32gui.ShowWindow(hwnd, self._win32con.SW_MAXIMIZE)
+        elif command in ("left", "right"):
+            self._snap(hwnd, command)
         elif command == "close":
             self._win32gui.PostMessage(hwnd, self._win32con.WM_CLOSE, 0, 0)
         else:
             raise ValueError(f"Unsupported window command: {command!r}")
+
+    def _snap(self, hwnd: int, side: str) -> None:
+        """Snap a window, and close the picker Windows opens for the other half.
+
+        The picker takes the focus, so the next command would go to it.
+        """
+        self.hotkey("win", side)
+        for _ in range(int(_PICKER_WAIT_S / _INPUT_SETTLE_S)):
+            time.sleep(_INPUT_SETTLE_S)
+            front = self.foreground_window()
+            if front != hwnd and front and self._win32gui.GetClassName(front) == _SNAP_PICKER:
+                self.hotkey("esc")
+                return
 
     def launch_installed(self, app: InstalledApp) -> None:
         """Launch a Start menu app by ID, the same way the Start menu does."""
@@ -191,8 +236,6 @@ class WindowsBackend:
         Sharing input with the window in front also works, but Windows refuses that
         when a Store app such as Calculator is in front.
         """
-        import ctypes
-
         if self._win32gui.IsIconic(handle):
             self._win32gui.ShowWindow(handle, self._win32con.SW_RESTORE)
         self._claim_input()
@@ -219,6 +262,96 @@ class WindowsBackend:
             self._boxes = BoxFinder()
         return self._boxes
 
+    def _places_to_look(self) -> list[int]:
+        """Open menus first, then the window in front."""
+        front = self.foreground_window()
+        if not front:
+            return []
+        gui, con = self._win32gui, self._win32con
+        _thread, program = self._win32process.GetWindowThreadProcessId(front)
+        menus: list[int] = []
+
+        def _check(hwnd: int, _extra: object) -> bool:
+            if hwnd != front and gui.IsWindowVisible(hwnd):
+                same = self._win32process.GetWindowThreadProcessId(hwnd)[1] == program
+                titled = gui.GetWindowLong(hwnd, con.GWL_STYLE) & con.WS_CAPTION == con.WS_CAPTION
+                left, top, right, bottom = gui.GetWindowRect(hwnd)
+                big = right - left > 20 and bottom - top > 20
+                other = gui.GetClassName(hwnd) not in _NOT_MENUS and not self._is_cloaked(hwnd)
+                if same and big and other and not titled:
+                    menus.append(hwnd)
+            return True
+
+        gui.EnumWindows(_check, None)
+        return [*menus, front]
+
+    def targets(self, *, words: bool = False) -> list[Target]:
+        """What can be clicked in the window in front and its open menus."""
+        finder = self._things()
+        with _real_pixels():
+            found: list[Target] = []
+            places = self._places_to_look()
+            for window in places:
+                things = finder.find(window, self._visible(window), words=words)
+                in_menu = window != places[-1]
+                found += [replace(thing, in_menu=True) for thing in things] if in_menu else things
+        return found
+
+    def _things(self) -> TargetFinder:
+        if self._target_finder is None:
+            self._target_finder = TargetFinder()
+        return self._target_finder
+
+    def focused(self) -> Target | None:
+        """The button or box the keyboard is on."""
+        with _real_pixels():
+            places = self._places_to_look()
+            return self._things().in_use(self._visible(places[-1])) if places else None
+
+    def _visible(self, window: int) -> Rect:
+        """The part of a window that is on the screen."""
+        metric = self._win32api.GetSystemMetrics
+        left, top = metric(76), metric(77)  # All screens together.
+        box = self._win32gui.GetWindowRect(window)
+        return (max(box[0], left), max(box[1], top),
+                min(box[2], left + metric(78)), min(box[3], top + metric(79)))
+
+    def click(self, target: Target, how: str) -> str:
+        """Click the middle of something. Returns what went wrong, or ''.
+
+        It is looked up again first, because a page may have moved since it was found.
+        """
+        gui, con = self._win32gui, self._win32con
+        with _real_pixels():
+            places = self._places_to_look()
+            if not places:
+                return "screen changed"
+            rect = TargetFinder.place_now(target, self._visible(places[-1]))
+            for menu in places[:-1]:
+                rect = rect or TargetFinder.place_now(target, self._visible(menu))
+            if rect is None:
+                return "screen changed"
+            point = ((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+            there = gui.GetAncestor(gui.WindowFromPoint(point), con.GA_ROOT)
+            if there not in places:
+                return "something is in the way"
+            if there == places[-1]:  # In an open menu, Windows reports what is behind it.
+                free = self._things().free_point(target, rect)
+                if free is None:
+                    return "something is in the way"
+                point = free
+            self._win32api.SetCursorPos(point)
+            time.sleep(_INPUT_SETTLE_S)
+            left = (con.MOUSEEVENTF_LEFTDOWN, con.MOUSEEVENTF_LEFTUP)
+            right = (con.MOUSEEVENTF_RIGHTDOWN, con.MOUSEEVENTF_RIGHTUP)
+            swapped = bool(self._win32api.GetSystemMetrics(con.SM_SWAPBUTTON))
+            buttons = right if (how == "right") != swapped else left
+            for _ in range(2 if how == "double" else 1):
+                for event in buttons:
+                    self._win32api.mouse_event(event, 0, 0, 0, 0)
+                    time.sleep(_INPUT_SETTLE_S)
+        return ""
+
     def focus_box(self, key: int) -> None:
         """Put the cursor in a box from the last text_boxes() call."""
         self._finder().focus(key)
@@ -237,8 +370,6 @@ class WindowsBackend:
 
     def _is_app_window(self, hwnd: int) -> bool:
         """A window the user can see: not a tooltip, a dialog or a suspended app."""
-        import ctypes
-
         gui, con = self._win32gui, self._win32con
         if not gui.IsWindowVisible(hwnd) or not gui.GetWindowText(hwnd):
             return False
@@ -246,11 +377,16 @@ class WindowsBackend:
             return False
         if gui.GetWindowLong(hwnd, con.GWL_EXSTYLE) & con.WS_EX_TOOLWINDOW:
             return False
+        return not self._is_cloaked(hwnd)
+
+    @staticmethod
+    def _is_cloaked(hwnd: int) -> bool:
+        """True for windows Windows keeps but does not show."""
         cloaked = ctypes.c_int(0)
         ctypes.windll.dwmapi.DwmGetWindowAttribute(
             hwnd, _DWMWA_CLOAKED, ctypes.byref(cloaked), ctypes.sizeof(cloaked)
         )
-        return cloaked.value == 0
+        return cloaked.value != 0
 
     def _window_info(self, hwnd: int) -> WindowInfo:
         exe_path, process_id = self._process_info(hwnd)
@@ -265,8 +401,6 @@ class WindowsBackend:
 
     def _process_info(self, hwnd: int) -> tuple[str, str]:
         """Program path and packaged app ID, or empty text if Windows won't say."""
-        import ctypes
-
         try:
             _tid, pid = self._win32process.GetWindowThreadProcessId(hwnd)
             handle = self._win32api.OpenProcess(
@@ -300,8 +434,6 @@ class WindowsBackend:
 
     def lock(self) -> None:
         """Lock the PC. Windows ignores a simulated Win+L, so this calls the API."""
-        import ctypes
-
         if not ctypes.windll.user32.LockWorkStation():
             raise RuntimeError("Windows refused to lock the PC")
 

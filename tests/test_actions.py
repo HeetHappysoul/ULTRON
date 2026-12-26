@@ -24,6 +24,11 @@ def test_action_type_exact_members() -> None:
         "scroll",
         "window",
         "edit",
+        "click",
+        "numbers",
+        "navigate",
+        "zoom",
+        "press_key",
         "screenshot",
         "lock_pc",
         "tell",
@@ -34,7 +39,7 @@ def test_action_type_exact_members() -> None:
         "exit",
         "none",
     ]
-    assert len(ActionType) == 24
+    assert len(ActionType) == 29
 
 
 @pytest.mark.parametrize(

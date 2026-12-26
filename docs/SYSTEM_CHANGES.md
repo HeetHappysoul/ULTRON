@@ -218,3 +218,12 @@ Append-only log of machine-affecting commands (written before execution).
 - **Command / Touches / Kill switch / Undo:** The same as "Bar, screen edge and typing together" above, with a new temporary file.
 - **Risk:** med (the human asked the agent to test it)
 - **Result:** see docs/PROGRESS.md, T20.
+
+## 2026-12-26 | T21 | Clicking things by name in real windows
+- **Why:** Prove that "click ..." finds and clicks the right thing, and never clicks Delete.
+- **Command:** Temporary scripts give the real assistant commands as text. They move the mouse and click.
+- **Touches:** A test page in Edge with its own temporary profile, Calculator, and File Explorer on a new temporary folder. No other window is clicked.
+- **Kill switch:** Every click and key press is refused unless the script's own window is in front. A real Esc stops it.
+- **Risk:** med (the human asked the agent to test it)
+- **Result:** see docs/PROGRESS.md, T21.
+- **Undo:** The scripts close the windows they opened and delete their temporary files.

@@ -1,8 +1,9 @@
 import queue
 import threading
 from dataclasses import dataclass
+from types import SimpleNamespace
 
-from ultron.hotkeys import HotkeyListener
+from ultron.hotkeys import OWN_KEY, HotkeyListener, _not_ours
 
 
 @dataclass(frozen=True)
@@ -66,3 +67,10 @@ def test_hotkey_listener_esc_enqueues_cancel_and_sets_cancel_event() -> None:
     assert cancel_event.is_set()
     assert events.get_nowait() == "cancel"
     assert events.empty()
+
+
+def test_only_ultrons_own_escape_is_ignored() -> None:
+    """A real Esc must always stop Ultron, whoever sent it."""
+    assert _not_ours(0, SimpleNamespace(dwExtraInfo=None))
+    assert _not_ours(0, SimpleNamespace(dwExtraInfo=1234))
+    assert not _not_ours(0, SimpleNamespace(dwExtraInfo=OWN_KEY))

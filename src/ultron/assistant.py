@@ -10,12 +10,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from ultron.actions import ASSISTANT_KINDS, Action, ActionType
+from ultron.actions import ASSISTANT_KINDS, Action, ActionType, parse_action
 from ultron.apps import AppCatalog, without_brackets
 from ultron.config import Config
 from ultron.durations import say_duration
 from ultron.executor import Executor
 from ultron.meaning import MeaningMatcher
+from ultron.targets import chosen_number
 from ultron.timers import Timer, TimerBoard
 from ultron.understand import Understander, Understanding, is_risky, parse_answer
 from ultron.wake import CALLED, MAYBE_CALLED, after_wake_word, hidden_calls
@@ -40,6 +41,11 @@ _QUIET_KINDS = frozenset(
         ActionType.TYPE_IN_BOX,
         ActionType.NEW_TAB,
         ActionType.CLOSE_TAB,
+        ActionType.CLICK,
+        ActionType.NUMBERS,
+        ActionType.NAVIGATE,
+        ActionType.ZOOM,
+        ActionType.PRESS_KEY,
     }
 )
 
@@ -64,6 +70,11 @@ _COMMAND_WORDS = (
 )
 
 _FAILURES = {
+    "clicking in a terminal is blocked": "I don't click inside terminals.",
+    "screen changed": "The screen changed, so I didn't click. Please ask me again.",
+    "something is in the way": "Something is covering it, so I didn't click.",
+    "no such number": "There's no such number on the screen.",
+    "numbers need the bar": "I can only show numbers in live mode with the bar on.",
     "no browser in focus": "Click on your browser first, then ask me again.",
     "no window in focus": "There's no window in front to do that in.",
     "typing into a terminal is blocked": (
@@ -85,8 +96,9 @@ _FAILURES = {
 
 HELP_TEXT = (
     "You can ask me to open an app or a website, search the web or YouTube, type for "
-    "you, change the volume, control music, scroll, manage windows and tabs, take a "
-    "screenshot, set a timer, or tell you the time, date or battery."
+    "you, click things on the screen by name, show numbers to click, go back, zoom, "
+    "change the volume, control music, scroll, manage windows and tabs, take a screenshot, "
+    "set a timer, or tell you the time, date or battery."
 )
 
 Battery = tuple[int, bool]
@@ -175,13 +187,39 @@ def describe(action: Action) -> str:
                 "previous": "go back a track",
             }[args["control"]]
         case ActionType.SCROLL:
-            return f"scroll {args['direction']}"
+            where = args["direction"]
+            return f"scroll to the {where}" if where in ("top", "bottom") else f"scroll {where}"
+        case ActionType.CLICK:
+            verb = f"{args['how']} click" if "how" in args else "click"
+            nth = f"number {args['nth']}: " if "nth" in args else ""
+            return f"{verb} {nth}{args['target']}"
+        case ActionType.NUMBERS:
+            return f"{args['command']} numbers"
+        case ActionType.NAVIGATE:
+            return {
+                "back": "go back",
+                "forward": "go forward",
+                "refresh": "refresh the page",
+                "next_tab": "go to the next tab",
+                "previous_tab": "go to the previous tab",
+                "reopen_tab": "reopen the last tab",
+            }[args["where"]]
+        case ActionType.ZOOM:
+            return "reset the zoom" if args["change"] == "reset" else f"zoom {args['change']}"
+        case ActionType.PRESS_KEY:
+            key = {"esc": "Escape", "space": "the space bar"}.get(
+                args["key"], args["key"].title()
+            )
+            times = args.get("times", "1")
+            return f"press {key}" if times == "1" else f"press {key} {times} times"
         case ActionType.WINDOW:
             return {
                 "minimize": "minimize this window",
                 "maximize": "maximize this window",
                 "close": "close this window",
                 "switch": "switch windows",
+                "left": "move this window to the left half",
+                "right": "move this window to the right half",
                 "show_desktop": "show the desktop",
             }[args["command"]]
         case ActionType.EDIT:
@@ -207,6 +245,25 @@ def describe(action: Action) -> str:
     return "do nothing"
 
 
+def _verb(action: Action) -> str:
+    return f"{action.args['how']} click" if "how" in action.args else "click"
+
+
+def _with_yes(action: Action) -> Action:
+    return parse_action({"action": action.kind.value, **action.args, "sure": "yes"})
+
+
+def _without_yes(action: Action) -> Action:
+    if "sure" not in action.args:
+        return action
+    args = {name: value for name, value in action.args.items() if name != "sure"}
+    return parse_action({"action": action.kind.value, **args})
+
+
+def _click_number(text: str) -> Action:
+    return parse_action({"action": "click", "target": str(chosen_number(text))})
+
+
 def _finished_text(action: Action) -> str:
     match action.kind:
         case ActionType.OPEN_APP:
@@ -219,6 +276,10 @@ def _finished_text(action: Action) -> str:
             return f"Here are the results for {action.args['query']}."
         case ActionType.TYPE_TEXT | ActionType.TYPE_IN_BOX:
             return f"Typed{describe(action).removeprefix('type')}."
+        case ActionType.CLICK:
+            return f"{describe(action).capitalize().replace('click', 'clicked', 1)}.".replace(
+                "Click ", "Clicked ", 1
+            )
         case ActionType.SCREENSHOT:
             return "Screenshot taken."
         case ActionType.LOCK_PC:
@@ -266,6 +327,8 @@ class Assistant:
         """
         if self.expecting and self._pending:
             return True
+        if self._executor.choosing and chosen_number(text) is not None:
+            return True
         command = after_wake_word(text) if ambient else text
         if command is None:
             # Not for Ultron, unless something like the name comes before a command.
@@ -280,6 +343,8 @@ class Assistant:
     def is_called(self, text: str) -> bool:
         """True if hands-free speech is meant for Ultron."""
         if self.expecting or after_wake_word(text) is not None:
+            return True
+        if self._executor.choosing and chosen_number(text) is not None:
             return True
         return bool(self._hidden_command(text, CALLED))
 
@@ -297,7 +362,8 @@ class Assistant:
         """Handle hands-free speech. None means it was not meant for Ultron."""
         self.meant_for_me = text
         command = after_wake_word(text)
-        if command is None and self.expecting:
+        numbered = self._executor.choosing and chosen_number(text) is not None
+        if command is None and (self.expecting or numbered):
             command = text
         elif command is None:
             command = self._hidden_command(text, CALLED)
@@ -316,6 +382,10 @@ class Assistant:
             if score >= sure and self._understander.understand(rest).actions:
                 return rest
         return ""
+
+    def put_away(self) -> None:
+        """Esc: take the numbers off the screen."""
+        self._executor.forget_numbers()
 
     def announcements(self) -> list[str]:
         """Text for every timer that has just finished."""
@@ -338,6 +408,8 @@ class Assistant:
                 self._retries = retries + 1
                 return self._ask(pending, "Sorry, I didn't catch that. ")
         self._retries = 0
+        if self._executor.choosing and chosen_number(text) is not None:
+            return self._run((_click_number(text),))
         match meant.status:
             case "ok" if unsure and any(is_risky(action) for action in meant.actions):
                 return self._ask(meant.actions)
@@ -390,7 +462,7 @@ class Assistant:
         text: str, pending: tuple[Action, ...], meant: Understanding
     ) -> bool | None:
         """Yes, no or neither. Asking for the same thing again also means yes."""
-        if meant.actions == pending:
+        if meant.actions == tuple(_without_yes(action) for action in pending):
             return True
         if meant.status == "refused":
             return False
@@ -418,12 +490,23 @@ class Assistant:
         planned: list[str] = []
         speak = False
         status = "done"
-        for action in actions:
+        for index, action in enumerate(actions):
             if action.kind in ASSISTANT_KINDS:
                 said.append(self._answer(action))
                 speak = True
                 continue
             result = self._executor.execute(action)
+            if result.status == "confirm":
+                self._pending = (_with_yes(action), *actions[index + 1 :])
+                self._listen_until = self._clock() + self._answer_timeout
+                name = result.detail
+                question = f"Should I {_verb(action)} {name}?" if name else (
+                    "That one has no name. Should I click it?"
+                )
+                return Reply(" ".join([*said, question]), "ask", actions=self._pending)
+            if result.status == "choose":
+                said.append("Say the number you want.")
+                return Reply(" ".join(said), "choose", actions=actions)
             if result.status == "dry_run":
                 planned.append(describe(action))
                 status, speak = "dry_run", True
@@ -446,6 +529,18 @@ class Assistant:
         if detail == "focus timeout" and action.kind is ActionType.OPEN_APP:
             name = display_name(action.args["app"])
             return f"I started {name}, but it didn't come to the front."
+        if detail == "nothing to click":
+            if action.kind is ActionType.NUMBERS:
+                return "I can't see anything to click in this window."
+            return (
+                f"I can't find {action.args['target']} on the screen. "
+                "Say show numbers to see what I can click."
+            )
+        if detail.startswith("will not click: "):
+            name = detail.removeprefix("will not click: ")
+            return f"I don't delete things or pay. Please click {name} yourself."
+        if detail.startswith("several things: "):
+            return f"I found more than one: {detail.partition(': ')[2]}. Say the full name."
         if detail == "no such box":
             box = (
                 f"a {action.args['box']} box" if "box" in action.args else "a text box"

@@ -2,6 +2,12 @@ import queue
 import threading
 from typing import Any, Self
 
+OWN_KEY = 0x554C5452  # Marks an Esc that Ultron itself pressed.
+
+
+def _not_ours(_message: int, data: Any) -> bool:
+    return data.dwExtraInfo != OWN_KEY
+
 
 def _key_name(key: Any) -> str | None:
     if isinstance(key, str):
@@ -78,6 +84,7 @@ class HotkeyListener:
             on_press=self.handle_press,
             on_release=self.handle_release,
             suppress=False,
+            win32_event_filter=_not_ours,  # Other systems ignore this.
         )
         listener.start()
         self._listener = listener

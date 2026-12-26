@@ -175,3 +175,13 @@
 - Other endings (Esc, too short, too long, microphone error) are covered by tests with a fake speaker.
 - `ruff check .` clean and `pytest` 684 passed. No new packages.
 - Needs hardware check: a real microphone with music playing, and how it looks on screen.
+
+## 2026-12-26 | T21 — Clicking things by name
+- Created branch `task/T21-click-by-name` from `task/T20-glow-bar`.
+- New: click, double click and right click by name, "the second link", number tags, back, forward, refresh, next and previous tab, reopen tab, zoom, scroll to top or bottom, snap left or right, and pressing Escape, Tab, space or arrows.
+- Real browser, own test page: first run 22 of 25. It clicked a notice covering a button, could not click an option in a drop-down list, and lost the window after snapping. All fixed: 26 of 26, median 0.12 seconds.
+- Calculator and File Explorer: first run 6 of 7, because "my folder" was read as "folder". Fixed: 7 of 7. Delete was in the menu and was not clicked.
+- A test was skipping itself and hid that the bar no longer opened. The bar is fixed, and the test now fails on a code error instead of skipping.
+- Speech: blind set 4 is unchanged (72 and 67 of 100 right, 0 of 50 ordinary sentences acted on), the human's recordings 30 of 30, and 367 older sentences give the same result as before.
+- `ruff check .` clean and `pytest` 773 passed. No new packages.
+- Needs hardware check: a real microphone, and how the numbers look on screen.

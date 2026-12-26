@@ -22,6 +22,10 @@ While it controls the PC, the edge of the screen turns dark. Esc stops it:
 
 ![The dark screen edge while Ultron works](docs/images/screen-edge.png)
 
+Say "click" and a name. If several things match, or you say "show numbers", each one gets a number to say (sample drawing):
+
+![Number tags on things that can be clicked](docs/images/number-tags.png)
+
 This is real output from practice mode, where Ultron says what it would do and touches nothing. The left column is what was typed:
 
 ```text
@@ -59,6 +63,7 @@ flowchart LR
 | `src/ultron/understand.py` | Turns everyday wording into actions, and decides when to ask |
 | `src/ultron/apps.py` | Lists the installed apps and decides which open window belongs to which app |
 | `src/ultron/boxes.py` | Finds the text box you name, such as "the search box" |
+| `src/ultron/targets.py` | Finds the button, link or file you name, and decides which ones to ask about or refuse |
 | `src/ultron/meaning.py` | Matches new wordings to known commands by meaning, with a small offline model |
 | `src/ultron/sounds.py` | Matches misheard app names by sound, with changes common in Indian English |
 | `src/ultron/bar.py` | The on-screen bar and the dark screen edge: when they appear and what they say |
@@ -106,9 +111,11 @@ Esc stops the current action or speech. Ctrl+C quits. To use another talk key, c
 |---|---|
 | Apps and sites | "open Paint", "close Brave", "switch back to Paint", "open Chrome and Notepad", "take me to YouTube" |
 | Search | "Google best pizza in Mumbai", "search YouTube for lofi music". On YouTube, GitHub or Google, "search for ..." searches that site in the same tab |
+| Clicking | "click Sign in", "double click Downloads", "right click notes", "click the second link", "show numbers", then "seven" |
+| Moving around | "go back", "refresh", "next tab", "zoom in", "scroll to the top", "press Escape", "press Tab three times" |
 | Typing and editing | "type see you tomorrow", "type lofi music in the search box", "undo that", "select all", "save" |
 | Sound and music | "turn it down", "mute", "next song", "pause the music" |
-| Windows and tabs | "minimize this window", "show the desktop", "new tab", "scroll down" |
+| Windows and tabs | "minimize this window", "show the desktop", "snap this window to the left", "new tab", "scroll down" |
 | Timers | "set a timer for five minutes", "how long is left?" |
 | Questions | "what time is it?", "how much battery is left?", "what can you do?" |
 | PC | "take a screenshot", "lock the computer" |
@@ -123,6 +130,8 @@ The full list is in [docs/DECISIONS.md](docs/DECISIONS.md).
 | Closing an app always asks, and works like clicking X | Apps can still offer to save. In a test, a window that refused was reported as still open | Closing takes one more "yes" |
 | The bar can never be clicked or take focus | If it took focus, dictated text would go into the bar | It is display only, with no buttons |
 | Typing into a named box is checked afterwards | Ultron reads the box to see that the text arrived. If not, it says so and does not press Enter | Some apps hide their text, so it can only say "please check" |
+| It never clicks Delete, Uninstall, Buy or Pay | One misheard word must not cost a file or money. Send, Remove, Sign out and Close ask first. A "Yes" in a delete question is refused too | You click those yourself. It judges by English names, so a button with a misleading name can get past it |
+| Clicking reads names from Windows, not from a picture | Screen readers use the same information. It takes about 0.1 seconds and needs no extra model | It cannot see things an app does not name, such as text inside a picture or a game |
 | It never types into a password box | A misheard password helps nobody, and the text would appear on screen | You type passwords yourself |
 | Installers never open by voice | "Uninstall Node.js" is a normal Start menu entry, and opening it starts the uninstaller | You open those yourself |
 | One "don't" cancels the whole sentence | Doing nothing is easy to fix. Doing half of a cancelled sentence is not | You may have to repeat yourself |
@@ -160,11 +169,12 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - Hands-free with computer voices: woke for 20 of 20 calls and 0 of 20 other sentences, at two noise levels. This set was used while fixing a bug, so it is not blind.
 - **Opening and closing apps by name** (20 commands, two voices): all 40 understood in clean audio and 37 of 40 in noise. The 18 closing commands asked first, as designed. I wrote these sentences myself, so this is not a blind result.
 - **Typing into a named box** (16 commands, two voices): 30 of 32 right in clean audio and 24 of 32 in noise. Most misses are a misheard word in the text itself. I wrote these sentences too, and fixed two problems they showed, so this is not a blind result.
+- **Clicking and moving around** (27 commands and 7 ordinary sentences, two voices): 54 of 54 commands right in clean audio and 52 of 54 in noise, and 0 of 14 ordinary sentences acted on. I wrote these sentences myself, so this is not a blind result. Numbers from 1 to 42 were heard right 187 of 192 times, and never as another number.
 - Loading the full list of installed apps did not change any earlier score.
 - These scores were measured while the computer voices still ended with a natural pause. The test now cuts that off, as a talk key does. Blind set 3 keeps its clean score with the fix (62 right) and drops to 28 without it. The noisy practice set fell from 36 to 31 of 38 on this harder test.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 684 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser.
+**Unit tests:** 773 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser. Clicking was tried on a test page in a real browser (26 of 26 checks, about 0.1 seconds each), and in Calculator and File Explorer (7 of 7).
 
 Run it yourself:
 
@@ -184,6 +194,7 @@ Run it yourself:
 
 **Checked on real windows with recordings or typed commands**
 - Typing into named boxes, refusing password boxes, switching between open apps, and scrolling and closing tabs in a browser
+- Clicking by name and by number, in a browser, Calculator and File Explorer. Not yet with a live microphone
 
 **Checked only by automated tests**
 - Pressing Esc in the middle of a command, and hands-free mode with `--live`
@@ -193,6 +204,7 @@ Run it yourself:
 - It mishears some names, such as "GitHub" and "Goa", more often in noise
 - Real-voice results so far come from one speaker and 30 short lines
 - The fair hands-free test is small: 10 lines from one speaker in one room
+- Programs that run as administrator ignore its clicks. That is a Windows rule
 - English only. Hindi words mixed into a command usually break it
 - No conversation or general questions. It only does what is on its list
 - In hands-free mode, anyone in the room can give commands

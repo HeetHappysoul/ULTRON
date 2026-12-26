@@ -293,3 +293,25 @@
 - **Why:** Music and videos would otherwise reach the microphone. The human noticed another voice tool doing this, and Wispr Flow does it on Windows by default.
 - **Limits:** Only with the talk key and `--live`. Hands-free listens all the time, so it would keep the PC silent. If Ultron is force-killed while the key is held, the PC stays muted until the mute key is pressed.
 - **No new package:** Windows' own sound interface is called directly.
+
+## 2026-12-26 | T21 | Click by the names Windows knows
+- **Choice:** Ask Windows UI Automation for everything that can be clicked in the window in front and its open menus, and match the spoken name. No screenshots and no picture model.
+- **Why:** About 0.1 seconds, exact positions, no download, and nothing leaves the PC. `uiautomation` was already installed.
+- **Limit:** Things an app does not name cannot be clicked by name.
+
+## 2026-12-26 | T21 | What it may click
+- **Refused:** names with delete, erase, uninstall, wipe, trash, buy, pay and similar. Also "Yes" or "OK" in a small window that asks about one of those, and Enter or space on such a button. The human's rule is that Ultron cannot delete things.
+- **Asks first:** send, submit, remove, sign out, close and similar, buttons without a name, programs, and names that only sound alike.
+- **Before the click:** the thing is looked up again, and it must be on top at that point. A browser test clicked a notice that covered a button until this was added.
+- **Limit:** This works on English names only. A button with a harmless name that deletes something is not caught.
+
+## 2026-12-26 | T21 | Numbers instead of guessing
+- **Choice:** If several things fit, number them and wait. A number alone counts as a command only while the numbers are shown, for 20 seconds, in the same window.
+
+## 2026-12-26 | T21 | Ultron's own Escape
+- **Choice:** "Press Escape" marks the key press, and Ultron's Esc listener ignores only that mark.
+- **Why:** Otherwise Ultron would cancel itself. Any other Esc still stops it (checked 5 of 5).
+
+## 2026-12-26 | T21 | Close the picker after snapping
+- **Choice:** After a snap, press Escape if Windows opens its picker for the other half.
+- **Why:** The picker takes the focus, so the next command went to it.

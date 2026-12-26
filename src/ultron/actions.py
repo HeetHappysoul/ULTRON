@@ -25,6 +25,11 @@ class ActionType(StrEnum):
     SCROLL = "scroll"
     WINDOW = "window"
     EDIT = "edit"
+    CLICK = "click"
+    NUMBERS = "numbers"
+    NAVIGATE = "navigate"
+    ZOOM = "zoom"
+    PRESS_KEY = "press_key"
     SCREENSHOT = "screenshot"
     LOCK_PC = "lock_pc"
     TELL = "tell"
@@ -93,12 +98,14 @@ _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
             choices=("play_pause", "stop", "next", "previous"),
         ),
     ),
-    ActionType.SCROLL: (_ArgSpec("direction", required=True, choices=("up", "down")),),
+    ActionType.SCROLL: (_ArgSpec("direction", required=True, choices=("up", "down", "top", "bottom")),),
     ActionType.WINDOW: (
         _ArgSpec(
             "command",
             required=True,
-            choices=("minimize", "maximize", "close", "switch", "show_desktop"),
+            choices=(
+                "minimize", "maximize", "close", "switch", "show_desktop", "left", "right",
+            ),
         ),
     ),
     ActionType.EDIT: (
@@ -107,6 +114,30 @@ _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
             required=True,
             choices=("copy", "paste", "undo", "redo", "select_all", "save", "enter"),
         ),
+    ),
+    ActionType.CLICK: (
+        _ArgSpec("target", required=True, max_len=80),
+        _ArgSpec("how", required=False, choices=("double", "right")),
+        _ArgSpec("nth", required=False, max_int=20),  # "The second link".
+        # Only the assistant adds this, after the user said yes to exactly this click.
+        _ArgSpec("sure", required=False, choices=("yes",)),
+    ),
+    ActionType.NUMBERS: (_ArgSpec("command", required=True, choices=("show", "hide")),),
+    ActionType.NAVIGATE: (
+        _ArgSpec(
+            "where",
+            required=True,
+            choices=("back", "forward", "refresh", "next_tab", "previous_tab", "reopen_tab"),
+        ),
+    ),
+    ActionType.ZOOM: (_ArgSpec("change", required=True, choices=("in", "out", "reset")),),
+    ActionType.PRESS_KEY: (
+        _ArgSpec(
+            "key",
+            required=True,
+            choices=("esc", "tab", "space", "up", "down", "left", "right", "home", "end"),
+        ),
+        _ArgSpec("times", required=False, max_int=20),
     ),
     ActionType.SCREENSHOT: (),
     ActionType.LOCK_PC: (),

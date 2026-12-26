@@ -206,9 +206,11 @@ import time, win32con, win32gui
 from ultron.bar import VoiceBar, view_for, working_on
 bar = VoiceBar()
 if not bar.wait_ready():
-    raise SystemExit("no desktop")
+    broken = isinstance(bar.error, (AttributeError, NameError, TypeError, ValueError))
+    raise SystemExit(f"bug: {bar.error!r}" if broken else "no desktop")
 seen, until = set(), time.monotonic() + 0.5
 bar.show(working_on("open Notepad"))
+bar.numbers([(1, 300, 300), (2, 500, 400)])
 while time.monotonic() < until:
     seen.add(win32gui.GetForegroundWindow())
     time.sleep(0.001)
@@ -223,7 +225,7 @@ error = bar.error
 bar.close()
 print("focus" if set(windows) & seen else "no focus",
       "safe" if all(styles) else "clickable",
-      "five" if up == [True] * 5 else f"shown {up}",
+      "all" if up == [True] * 6 else f"shown {up}",
       "gone" if all(gone) else "in the screenshot",
       "left open" if any(map(win32gui.IsWindow, windows)) else "closed", error or "")
 """
@@ -238,4 +240,4 @@ def test_the_real_bar_never_takes_focus_or_clicks() -> None:
         )
         if "no desktop" in result.stderr:
             pytest.skip("no desktop here")
-        assert result.stdout.strip() == "no focus safe five gone closed", result.stderr
+        assert result.stdout.strip() == "no focus safe all gone closed", result.stderr

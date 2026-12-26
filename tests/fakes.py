@@ -3,6 +3,7 @@ from typing import Any
 
 from ultron.apps import InstalledApp, WindowInfo, owns_window
 from ultron.boxes import TextBox, contains_text
+from ultron.targets import Target
 
 
 class FakeBackend:
@@ -22,11 +23,19 @@ class FakeBackend:
         window_ids: Sequence[int] = (1,),
         address: str = "",
         opens_behind: bool = False,
+        targets: Sequence[Target] = (),
+        texts: Sequence[Target] = (),
+        focused: Target | None = None,
+        click_problem: str = "",
     ) -> None:
         self.windows = list(windows)
         self._stubborn = stubborn
         self._address = address
         self._behind = opens_behind
+        self.things = list(targets)
+        self.texts = list(texts)
+        self._focused = focused
+        self._click_problem = click_problem
         self.boxes = list(boxes)
         self._cursor = next((box.key for box in boxes if box.focused), None)
         self._typed: dict[int | None, str] = {}
@@ -99,6 +108,16 @@ class FakeBackend:
 
     def box_shows(self, key: int, text: str) -> bool | None:
         return contains_text(self._typed.get(key, ""), text)
+
+    def targets(self, *, words: bool = False) -> list[Target]:
+        return self.texts if words else self.things
+
+    def click(self, target: Target, how: str) -> str:
+        self._record("click", target.name, how)
+        return self._click_problem
+
+    def focused(self) -> Target | None:
+        return self._focused
 
     def focus_shows(self, text: str) -> bool | None:
         return contains_text(self._typed.get(self._cursor, ""), text)
