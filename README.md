@@ -8,7 +8,15 @@ A Windows 11 desktop assistant in Python that turns plain-English commands into 
 
 ## Demo
 
-> **Demo not recorded yet.** A short screen recording will go here.
+> **Video not recorded yet.** A short screen recording will go here.
+
+A small bar at the bottom of the screen shows what Ultron is doing:
+
+![The bar while Ultron listens](docs/images/bar-listening.png)
+
+![The bar asking before it closes an app](docs/images/bar-question.png)
+
+![The bar after a search](docs/images/bar-done.png)
 
 This is real output from practice mode, where Ultron says what it would do and touches nothing. The left column is what was typed:
 
@@ -49,6 +57,7 @@ flowchart LR
 | `src/ultron/boxes.py` | Finds the text box you name, such as "the search box" |
 | `src/ultron/meaning.py` | Matches new wordings to known commands by meaning, with a small offline model |
 | `src/ultron/sounds.py` | Matches misheard app names by sound, with changes common in Indian English |
+| `src/ultron/bar.py` | The on-screen bar: listening, what was heard, what was done |
 | `src/ultron/router.py` | The original strict rules, checked before anything looser |
 | `src/ultron/actions.py` | The list of allowed actions. Rejects everything else |
 | `src/ultron/executor.py` | Builds the plan and runs the safety checks |
@@ -82,7 +91,7 @@ When you trust it, let it act:
 .venv\Scripts\python -m ultron --live --hands-free   # say "Ultron, ..." instead of holding a key
 ```
 
-Esc stops the current action or speech. Ctrl+C quits. To use another talk key, change `ptt_key` in `config.toml`. Ultron can open and close any app in your Start menu by name. Add your own websites in `config.toml`.
+Esc stops the current action or speech. Ctrl+C quits. To use another talk key, change `ptt_key` in `config.toml`. Add `--no-bar` to hide the on-screen bar. Ultron can open and close any app in your Start menu by name. Add your own websites in `config.toml`.
 
 ### Things to say
 
@@ -105,6 +114,7 @@ The full list is in [docs/DECISIONS.md](docs/DECISIONS.md).
 |---|---|---|
 | A near match runs only if it is safe | In testing, "delete everything" was close enough to "select everything" to run | Some correct commands need a "yes" first |
 | Closing an app always asks, and works like clicking X | Apps can still offer to save. In a test, a window that refused was reported as still open | Closing takes one more "yes" |
+| The bar can never be clicked or take focus | If it took focus, dictated text would go into the bar | It is display only, with no buttons |
 | Typing into a named box is checked afterwards | Ultron reads the box to see that the text arrived. If not, it says so and does not press Enter | Some apps hide their text, so it can only say "please check" |
 | It never types into a password box | A misheard password helps nobody, and the text would appear on screen | You type passwords yourself |
 | Installers never open by voice | "Uninstall Node.js" is a normal Start menu entry, and opening it starts the uninstaller | You open those yourself |
@@ -147,7 +157,7 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - These scores were measured while the computer voices still ended with a natural pause. The test now cuts that off, as a talk key does. Blind set 3 keeps its clean score with the fix (62 right) and drops to 28 without it. The noisy practice set fell from 36 to 31 of 38 on this harder test.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 647 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser.
+**Unit tests:** 661 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser.
 
 Run it yourself:
 

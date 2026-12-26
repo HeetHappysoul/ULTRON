@@ -44,6 +44,7 @@ your_words = ["Lofi", "Paint", "Claude"]
 
 [assistant]
 match_meaning = true
+show_bar = true
 voice_replies = true
 voice = "default"
 voice_rate = 1

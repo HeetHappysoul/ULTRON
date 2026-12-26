@@ -77,6 +77,7 @@ class MicSource:
         self._stream: Any = None
         self._ready = threading.Event()
         self._recording = False
+        self.latest: NDArray[np.int16] = np.empty(0, dtype=np.int16)
 
     def _callback(
         self,
@@ -88,6 +89,7 @@ class MicSource:
         chunk = np.asarray(indata, dtype=np.int16).reshape(-1).copy()
         with self._lock:
             self._frames.append(chunk)
+        self.latest = chunk
         self._ready.set()
 
     def wait_ready(self, timeout: float) -> bool:
@@ -283,7 +285,11 @@ class PTTWorker:
         ignore_idle_cancel: bool = False,
         on_press: Callable[[], None] | None = None,
         on_error: Callable[[Exception], None] | None = None,
+        on_listening: Callable[[], None] | None = None,
+        on_nothing: Callable[[], None] | None = None,
     ) -> None:
+        self._on_listening = on_listening
+        self._on_nothing = on_nothing
         self._on_press = on_press
         self._on_error = on_error
         self._ptt = ptt
@@ -297,12 +303,16 @@ class PTTWorker:
         if event == "press":
             if self._on_press is not None:
                 self._on_press()
-            self._ptt.press()
+            if self._ptt.press() and self._on_listening is not None:
+                self._on_listening()
             return
         if event == "release":
+            was_recording = self._ptt.state is PTTState.RECORDING
             clip = self._ptt.release()
             if clip is not None and self._on_clip is not None:
                 self._on_clip(clip)
+            elif clip is None and was_recording and self._on_nothing is not None:
+                self._on_nothing()
             return
         if event == "cancel":
             was_recording = self._ptt.state is PTTState.RECORDING

@@ -148,3 +148,11 @@
 - `python evaluation/record_my_voice.py --wake` records 10 new lines for a fair test.
 - `ruff check .` clean and `pytest` 647 passed.
 - Later the same day, 10 new recordings, scored once on unchanged code: 8 of 8 calls caught, 2 of 2 other lines ignored. Line 5 was read as line 6 by mistake, and Ultron did what was said. The human also tried hands-free live, and "Ultron, open Calculator" was caught.
+
+## 2026-12-26 | T18 merged, T19 — On-screen bar
+- T08 to T18 were merged into `main` (`059d81c`) after `APPROVED T18`. Pressing Esc was checked live by the human first.
+- Created branch `task/T19-voice-bar` from `main`.
+- Added `bar.py`, the `show_bar` setting and `--no-bar`. It shows listening with a moving sound level, thinking, replies, questions, timers and problems.
+- Checked by the agent on real windows, with the human's recordings: two sentences were typed into a browser page while the bar was showing, and the bar never had focus. The page used a temporary profile, now deleted.
+- `ruff check .` clean and `pytest` 661 passed. No new packages.
+- Needs hardware check: how it feels with a real microphone.

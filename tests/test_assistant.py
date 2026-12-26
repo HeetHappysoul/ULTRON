@@ -336,6 +336,8 @@ class FakeKeys:
 
 
 class FakeMic:
+    latest = np.empty(0, dtype=np.int16)
+
     def __init__(self, *_args: object) -> None: ...
 
     def prepare(self) -> None: ...

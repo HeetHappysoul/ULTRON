@@ -17,6 +17,7 @@ from numpy.typing import NDArray
 from ultron.apps import load_catalog
 from ultron.assistant import Assistant, Reply, key_terms, second_terms
 from ultron.audio import MicSource, PTTWorker, PushToTalk
+from ultron.bar import LISTENING, THINKING, Bar, BarView, NoBar, VoiceBar, view_for
 from ultron.config import Config, ConfigError, load_config
 from ultron.executor import Executor, OSBackend, _DryRunOnlyBackend
 from ultron.hotkeys import HotkeyListener, is_known_key
@@ -32,6 +33,7 @@ _POLL_S = 0.05
 _ECHO_TAIL_S = 0.3
 # Silence before a clip changes how the model hears "Ultron", so try two amounts.
 _NAME_LEADS_S = (0.6, 0.3)
+_CANCELLED = view_for("cancelled", "Cancelled.")
 _QUIET_LEVEL = 0.006  # Below this, a recording is close to silence.
 
 
@@ -48,7 +50,9 @@ class Session:
         idle_timeout_s: float = 3600.0,
         clock: Callable[[], float] = time.monotonic,
         out: Callable[[str], None] | None = None,
+        bar: Bar | None = None,
     ) -> None:
+        self.bar: Bar = bar or NoBar()
         self.assistant = assistant
         self.speaker = speaker
         self._stt = stt
@@ -65,6 +69,8 @@ class Session:
         """Transcribe one recording, act on it and reply."""
         if self._stt is None:
             raise STTError("no speech-to-text engine")
+        if not ambient:
+            self.bar.show(THINKING)  # Hands-free: nothing shows until it is called.
         tracker = LatencyTracker()
         with tracker.stage("stt"):
             heard = self._stt.transcribe(clip).text
@@ -92,6 +98,7 @@ class Session:
         if ambient and self.assistant.meant_for_me != said:
             said = f"Ultron, {self.assistant.meant_for_me}"  # Not the talk before it.
         self._out(f"You:    {said or '(nothing)'}{note}")
+        self.bar.show(view_for(reply.status, reply.text, said))
         self._deliver(reply, f"  [{record['total_ms']:.0f} ms]")
         if level < _QUIET_LEVEL and not ambient:
             self._out("        (That recording was very quiet. Is the right mic on?)")
@@ -126,6 +133,7 @@ class Session:
         for text in self.assistant.announcements():
             self._last_active = self._clock()
             self._out(f"Ultron: {text}")
+            self.bar.show(BarView("question", text, "Timer", 10.0))
             self.speaker.say(text)
         if self.assistant.timers.remaining():
             self._last_active = self._clock()
@@ -153,10 +161,15 @@ def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) 
         cancel.clear()
         session.speaker.stop()  # Ultron must not hear itself.
 
+    def _on_error(exc: Exception) -> None:
+        print(f"Microphone problem: {exc}", file=sys.stderr)
+        session.bar.show(BarView("problem", "I can't use the microphone.", "Check Windows' sound settings"))
+
     # The recorder has its own cancel flag. Sharing one let the worker clear an Esc
     # that was meant to stop a running action.
     source = MicSource(config.audio.sample_rate, config.audio.channels)
     source.prepare()
+    _connect_level(session.bar, lambda: loudness(source.latest))
     ptt = PushToTalk(source, config.audio)
     worker = PTTWorker(
         ptt,
@@ -164,9 +177,13 @@ def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) 
         on_clip=clips.put,
         ignore_idle_cancel=True,
         on_press=_on_press,
-        on_error=lambda exc: print(f"Microphone problem: {exc}", file=sys.stderr),
+        on_error=_on_error,
+        on_listening=lambda: session.bar.show(LISTENING),
+        on_nothing=session.bar.hide,
+        on_cancel=lambda: session.bar.show(_CANCELLED),
     )
     key = config.audio.ptt_key.upper()
+    session.bar.show(BarView("done", f"Hold {key} and speak", "Ultron is ready"))
     print(f"Ready. Hold {key}, wait for the beep, then speak. Esc stops, Ctrl+C quits.")
     with (
         closing(source),
@@ -184,7 +201,9 @@ def run_push_to_talk(session: Session, config: Config, cancel: threading.Event) 
             except queue.Empty:
                 pass
             else:
-                if not cancel.is_set():
+                if cancel.is_set():
+                    session.bar.show(_CANCELLED)
+                else:
                     session.on_clip(clip, mic_ms=ptt.mic_ms)
             session.tick()
 
@@ -195,6 +214,7 @@ def run_hands_free(session: Session, config: Config, cancel: threading.Event) ->
     keys: queue.Queue[str | None] = queue.Queue()
     print('Ready. Say "Ultron" and a command. Esc stops, Ctrl+C quits.')
     print("The microphone is on. Speech without my name is thrown away.")
+    session.bar.show(BarView("done", "Say “Ultron” and a command", "Ultron is ready"))
     deaf_until = 0.0
     with (
         MicStream(config.audio.sample_rate, segmenter.frame_size) as mic,
@@ -242,6 +262,23 @@ def run_text(session: Session) -> None:
         if line:
             session.on_text(line)
         session.tick()
+
+
+def _connect_level(bar: Bar, level: Callable[[], float]) -> None:
+    """Let the bar move with the voice."""
+    if isinstance(bar, VoiceBar):
+        bar.level = level
+
+
+def make_bar(config: Config, *, off: bool, live: bool) -> Bar:
+    """Show the bar, or carry on without it if it is off or cannot open."""
+    if off or not config.assistant.show_bar or sys.platform != "win32":
+        return NoBar()
+    bar = VoiceBar(badge="" if live else "Practice")
+    if bar.wait_ready():
+        return bar
+    print(f"The on-screen bar is off: {bar.error}", file=sys.stderr)
+    return NoBar()
 
 
 def make_speaker(config: Config, *, quiet: bool) -> Speaker:
@@ -303,6 +340,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="download the model that matches meanings (about 200 MB), then exit",
     )
+    parser.add_argument("--no-bar", action="store_true", help="hide the on-screen bar")
     parser.add_argument("--quiet", action="store_true", help="print replies only")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     return parser.parse_args(argv)
@@ -315,6 +353,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Error: off Windows, only --text without --live works.", file=sys.stderr)
         return 1
     speaker: Speaker = SilentSpeaker()
+    bar: Bar = NoBar()
     try:
         config = load_config(args.config)
         if args.get_model:
@@ -338,10 +377,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 config.telemetry.log_dir, config.telemetry.latency_file
             )
         speaker = make_speaker(config, quiet=args.quiet)
+        bar = make_bar(config, off=args.no_bar or args.text, live=args.live)
         session = Session(
             assistant,
             speaker,
             idle_timeout_s=config.assistant.idle_timeout_min * 60,
+            bar=bar,
             **options,
         )
         if args.live:
@@ -363,4 +404,5 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     finally:
         speaker.close()
+        bar.close()
     return 0

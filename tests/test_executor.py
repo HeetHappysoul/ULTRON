@@ -74,6 +74,7 @@ def _make_config(
         ),
         assistant=AssistantConfig(
             match_meaning=False,
+            show_bar=False,
             voice_replies=False,
             voice="default",
             voice_rate=0,

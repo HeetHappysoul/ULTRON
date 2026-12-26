@@ -254,3 +254,10 @@
 ## 2026-12-26 | T18 | Never show the talk before the name
 - **Choice:** In hands-free mode, print only the command.
 - **Why:** The rest was not meant for Ultron.
+
+## 2026-12-26 | T19 | An on-screen bar that can never take focus
+- **Choice:** Draw the bar with Tk, which comes with Python, on its own thread. It cannot be activated or clicked, and it does not appear in Alt+Tab.
+- **Why:** If it took the keyboard focus, "type hello" would type into the bar.
+- **Found while testing:** Windows gives focus to the first window of a new program, whatever its style says. It happened in 9 of 10 fresh starts, but never when one program opened several bars, so the first test missed it. The bar is now the program's second window behind a hidden first one: 0 of 10. The test starts a new program for every try.
+- **Privacy:** In hands-free mode nothing is shown until Ultron is called, and then only the command.
+- **Trade-off:** Display only. It has no buttons, and it appears on the main screen only.
