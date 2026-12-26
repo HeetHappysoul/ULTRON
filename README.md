@@ -2,7 +2,7 @@
 
 A Windows 11 desktop assistant in Python that turns plain-English commands into safe, checked desktop actions. It is for people who want voice control of their PC without sending audio to a cloud service.
 
-**Status: in progress (T11).** You can talk to it: hold a key, speak, and it acts and answers out loud. Everything has been tested with computer voices and fake hardware. The live test with a real microphone is still to do.
+**Status: working prototype.** You can talk to it: hold a key, or say "Ultron", and it acts and answers out loud. It has been used live with a real microphone by one Indian English speaker (see [What works and what doesn't](#what-works-and-what-doesnt)).
 
 [![CI](https://github.com/HeetHappysoul/ULTRON/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HeetHappysoul/ULTRON/actions/workflows/ci.yml)
 
@@ -61,7 +61,7 @@ flowchart LR
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b task/T18-wake-word https://github.com/HeetHappysoul/ULTRON.git
+git clone https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
@@ -159,9 +159,17 @@ Run it yourself:
 
 ## What works and what doesn't
 
-**Tested, but not yet with a real microphone or on live windows**
-- Talk key, hands-free and typed modes, with practice mode as the default
-- Spoken replies, yes/no questions, timers and two-step commands
+**Used live with a real microphone (26 December 2026, one speaker)**
+- Opening and closing Paint, Calculator, Notepad and Brave by voice, with a spoken "yes" before closing
+- Unsaved Notepad text was still there after closing Notepad by voice and opening it again
+- Opening YouTube and searching it in the same tab
+- Hands-free mode, in practice mode only
+
+**Checked on real windows with recordings or typed commands**
+- Typing into named boxes, refusing password boxes, switching between open apps, and scrolling and closing tabs in a browser
+
+**Checked only by automated tests**
+- Pressing Esc in the middle of a command, and hands-free mode with `--live`
 
 **Known limits**
 - About one in five unseen wordings is still missed or misread, even in clean audio, and about a quarter need a "yes" first
