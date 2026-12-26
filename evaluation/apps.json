@@ -1,0 +1,222 @@
+[
+ {
+  "say": "open paint",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Paint"
+   }
+  ]
+ },
+ {
+  "say": "open settings",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Settings"
+   }
+  ]
+ },
+ {
+  "say": "launch the camera",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Camera"
+   }
+  ]
+ },
+ {
+  "say": "can you open microsoft edge",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Microsoft Edge"
+   }
+  ]
+ },
+ {
+  "say": "open task manager",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Task Manager"
+   }
+  ]
+ },
+ {
+  "say": "start the snipping tool",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Snipping Tool"
+   }
+  ]
+ },
+ {
+  "say": "open obsidian",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Obsidian"
+   }
+  ]
+ },
+ {
+  "say": "open sticky notes please",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Sticky Notes"
+   }
+  ]
+ },
+ {
+  "say": "open the clock app",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Clock"
+   }
+  ]
+ },
+ {
+  "say": "open outlook",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Outlook"
+   }
+  ]
+ },
+ {
+  "say": "close brave",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "brave"
+   }
+  ]
+ },
+ {
+  "say": "close notepad",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "notepad"
+   }
+  ]
+ },
+ {
+  "say": "quit chrome",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "chrome"
+   }
+  ]
+ },
+ {
+  "say": "close the calculator",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "calculator"
+   }
+  ]
+ },
+ {
+  "say": "shut down obsidian",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "Obsidian"
+   }
+  ]
+ },
+ {
+  "say": "close microsoft edge please",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "Microsoft Edge"
+   }
+  ]
+ },
+ {
+  "say": "hey ultron close vs code",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "vscode"
+   }
+  ]
+ },
+ {
+  "say": "close file explorer",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "explorer"
+   }
+  ]
+ },
+ {
+  "say": "close paint and open notepad",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "Paint"
+   },
+   {
+    "action": "open_app",
+    "app": "notepad"
+   }
+  ]
+ },
+ {
+  "say": "open edge and settings",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Microsoft Edge"
+   },
+   {
+    "action": "open_app",
+    "app": "Settings"
+   }
+  ]
+ },
+ {
+  "say": "close the door when you leave",
+  "expect": []
+ },
+ {
+  "say": "the shop will close at nine",
+  "expect": []
+ },
+ {
+  "say": "i opened the paint tin yesterday",
+  "expect": []
+ },
+ {
+  "say": "her camera was very expensive",
+  "expect": []
+ },
+ {
+  "say": "we should close the deal today",
+  "expect": []
+ },
+ {
+  "say": "do not close brave",
+  "expect": []
+ },
+ {
+  "say": "open the window a little",
+  "expect": []
+ },
+ {
+  "say": "close notepad, actually no",
+  "expect": []
+ }
+]

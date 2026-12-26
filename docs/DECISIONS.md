@@ -98,3 +98,20 @@
 - **Trade-off:** It uses more CPU than a small wake-word model, and it has only been tested with computer voices.
 - **Choice:** Give the speech model a list of expected names (`set_keyterms`).
 - **Why:** In a 40-sentence test, wake-ups in a quiet recording went from 18/20 to 20/20. On normal commands it made no clear difference.
+
+## 2026-12-26 | T09 | Installed apps come from the Start menu list, never from speech
+- **Choice:** Read `shell:AppsFolder` at start-up and launch by the app ID Windows gives. Speech can only pick an entry from that list. Leave out installers, web links and documents.
+- **Why:** No path or command can be spoken. "Uninstall Node.js" is a normal entry in that list, and opening it starts the uninstaller.
+- **Trade-off:** Apps installed while Ultron is running are found after a restart.
+
+## 2026-12-26 | T09 | Match windows to apps by ID and program, never by title
+- **Choice:** Compare the window's app ID first, then the packaged process ID, the program path, and last the program's own description.
+- **Why:** Any page or document can put "Brave" in a title. An explicit ID also keeps web apps apart from the browser that runs them.
+
+## 2026-12-26 | T09 | Closing by name asks, then checks
+- **Choice:** Say how many windows are open, ask, post `WM_CLOSE` to each, and check that they closed. Never force an app to end. Terminals are refused.
+- **Why:** A forced end loses unsaved work. If a window stays open, Ultron says so and does not claim success.
+
+## 2026-12-26 | T09 | Near matches for installed apps always ask
+- **Choice:** Only the apps in `config.toml` can open on a near match. A misheard or shortened name from the longer list becomes a question.
+- **Why:** With about 100 names, a wrong near match is much more likely.

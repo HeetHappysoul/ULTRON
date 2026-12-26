@@ -6,7 +6,8 @@
 
 The voices are the two built into Windows, played into memory (no speaker or
 microphone). They are clearer than a real person in a real room, so treat the score
-as an upper limit.
+as an upper limit. The installed apps come from this PC, so the "apps" set and any
+false matches can differ on another one.
 """
 
 import argparse
@@ -35,6 +36,7 @@ def load_sets() -> dict[str, list[dict]]:
     sets = json.loads((ROOT / "evaluation/phrases.json").read_text(encoding="utf-8"))
     for path in sorted((ROOT / "evaluation").glob("blind_*.json")):
         sets[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+    sets["apps"] = json.loads((ROOT / "evaluation/apps.json").read_text(encoding="utf-8"))
     return sets
 
 
@@ -85,6 +87,7 @@ def old_router(ref: str):
 
 def run_voice(job: tuple[str, bool, list[dict], str | None, bool]) -> list[dict]:
     voice, noisy, phrases, ref, hints = job
+    from ultron.apps import load_catalog
     from ultron.assistant import key_terms
     from ultron.config import load_config
     from ultron.stt import MoonshineSTT
@@ -94,7 +97,7 @@ def run_voice(job: tuple[str, bool, list[dict], str | None, bool]) -> list[dict]
     terms = key_terms(config) if hints else ()
     stt = MoonshineSTT(config.stt, models_root=ROOT, key_terms=terms)
     stt.load()
-    understander = Understander.from_config(config)
+    understander = Understander.from_config(config, load_catalog())
     old = old_router(ref) if ref else None
     rows = []
     for index, phrase in enumerate(phrases):

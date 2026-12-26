@@ -1,6 +1,8 @@
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from ultron.apps import InstalledApp, WindowInfo, owns_window
+
 
 class FakeBackend:
     """In-memory OSBackend test double recording calls and yielding scripted state."""
@@ -12,7 +14,11 @@ class FakeBackend:
         *,
         errors: dict[str, Exception] | None = None,
         on_call: Callable[[str, tuple[Any, ...]], None] | None = None,
+        windows: Sequence[WindowInfo] = (),
+        stubborn: bool = False,
     ) -> None:
+        self.windows = list(windows)
+        self._stubborn = stubborn
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
         self._titles = list(titles)
         self._title_index = 0
@@ -45,6 +51,20 @@ class FakeBackend:
 
     def lock(self) -> None:
         self._record("lock")
+
+    def launch_installed(self, app: InstalledApp) -> None:
+        self._record("launch_installed", app.app_id)
+
+    def app_windows(self, app: InstalledApp) -> list[WindowInfo]:
+        return [window for window in self.windows if owns_window(app, window)]
+
+    def app_in_front(self, app: InstalledApp) -> bool:
+        return bool(self.windows) and owns_window(app, self.windows[0])
+
+    def close_window(self, handle: int) -> None:
+        self._record("close_window", handle)
+        if not self._stubborn:
+            self.windows = [w for w in self.windows if w.handle != handle]
 
     def foreground_title(self) -> str:
         self._record("foreground_title")

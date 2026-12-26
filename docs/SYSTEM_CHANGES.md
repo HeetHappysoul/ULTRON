@@ -130,3 +130,11 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** med
 - **Result:** Not run by the agent with a microphone, speaker or `--live`. Human-only live test.
 - **Undo:** Ctrl+C. Delete `logs\` if not wanted.
+
+## 2026-12-26 10:40 | T09 | Close small test windows through real Windows messages
+- **Why:** Check that closing by name reaches only the right app.
+- **Command:** A temporary script opened three 50x50 windows off-screen, without taking focus, and closed them by name.
+- **Touches:** Only windows created by the script. The open windows of other apps were listed (read-only) but not changed.
+- **Risk:** low
+- **Result:** Two windows of one app closed, the other app stayed open, and a window that refused to close was reported.
+- **Undo:** Not needed. The script ended its own windows.

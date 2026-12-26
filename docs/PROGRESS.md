@@ -75,3 +75,10 @@
 - Added `evaluation/` with synthetic-voice tests. Blind set 1: 47/90 clean on frozen code `565acb8` (51 with the later scoring). Blind set 2: 59/90 clean on tag `voice-freeze-2`. Ordinary talk acted on: 0/60 both times.
 - `ruff check .` clean and `pytest` 416 passed on Windows 11, Python 3.11.
 - No new packages and no downloads. Microphone, speaker and `--live` were not run by the agent.
+
+## 2026-12-26 | T09 — Open and close apps by name
+- Created branch `task/T09-apps-by-name` from `task/T08-voice-assistant`, which is not merged yet.
+- Added `apps.py` (Start menu list, spoken names, window ownership), the `close_app` action, and matching executor steps and Windows backend calls.
+- Fixed: "close the door" and "open the window a little" no longer offer to close a window. COM is now set up in the main thread even if the voice thread starts first.
+- `ruff check .` clean and `pytest` 464 passed. All earlier voice scores unchanged with 103 installed apps loaded.
+- No new packages and no downloads. Opening a real app was not run by the agent.

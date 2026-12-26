@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from ultron.apps import load_catalog
 from ultron.assistant import Assistant, Reply, key_terms
 from ultron.audio import MicSource, PTTWorker, PushToTalk
 from ultron.config import Config, ConfigError, load_config
@@ -255,7 +256,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         backend: OSBackend = WindowsBackend() if args.live else _DryRunOnlyBackend()
         cancel = threading.Event()
-        assistant = Assistant(config, Executor(backend, config, cancel))
+        catalog = load_catalog()
+        executor = Executor(backend, config, cancel, catalog=catalog)
+        assistant = Assistant(config, executor, catalog=catalog)
         options: dict[str, Any] = {}
         if not args.text:
             options["stt"] = _load_stt(config)

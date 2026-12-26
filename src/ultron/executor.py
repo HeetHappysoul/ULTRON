@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Protocol
 
 from ultron.actions import ASSISTANT_KINDS, Action, ActionType
+from ultron.apps import AppCatalog, InstalledApp, WindowInfo, spoken
 from ultron.config import Config, load_config
 from ultron.router import RuleRouter
 from ultron.win_backend import WindowsBackend
@@ -80,6 +81,27 @@ class WindowCommand:
 
 
 @dataclass(frozen=True)
+class LaunchInstalled:
+    """Launch an app from the Start menu list by its Windows ID."""
+
+    app: InstalledApp
+
+
+@dataclass(frozen=True)
+class WaitForApp:
+    """Poll until a window of this app is in front."""
+
+    app: InstalledApp
+
+
+@dataclass(frozen=True)
+class CloseApp:
+    """Ask every window of this app to close, then check that they did."""
+
+    app: InstalledApp
+
+
+@dataclass(frozen=True)
 class LockPC:
     """Show the Windows lock screen."""
 
@@ -95,6 +117,9 @@ Step = (
     | RequireClosableWindow
     | WindowCommand
     | LockPC
+    | LaunchInstalled
+    | WaitForApp
+    | CloseApp
 )
 
 _VOLUME_TAPS = 5  # Windows moves the volume 2% per tap, so this is 10%.
@@ -115,16 +140,40 @@ _EDIT_KEYS: dict[str, tuple[str, ...]] = {
     "enter": ("enter",),
 }
 _DESKTOP_TITLE = "program manager"
+_NO_APPS = AppCatalog()
 
 
-def plan(action: Action, config: Config) -> list[Step]:
+def resolve_app(name: str, config: Config, catalog: AppCatalog) -> InstalledApp | None:
+    """Find the installed app behind a [apps] name or a Start menu name."""
+    entry = config.apps.get(name)
+    if entry is None:
+        return catalog.get(name)
+    for said in (spoken(entry.window_title), spoken(name)):
+        found = catalog.matches(said)
+        if len(found) == 1:
+            return catalog.get(found[0])
+    return InstalledApp(entry.window_title, entry.target)
+
+
+def plan(
+    action: Action, config: Config, catalog: AppCatalog = _NO_APPS
+) -> list[Step]:
     """Convert a validated Action into a step-by-step execution plan."""
     if action.kind is ActionType.OPEN_APP:
         app_name = action.args["app"]
         app_entry = config.apps.get(app_name)
-        if app_entry is None:
+        if app_entry is not None:
+            return [Launch(app_entry.target), WaitForeground(app_entry.window_title)]
+        installed = catalog.get(app_name)
+        if installed is None:
             raise ExecError(f"app not allowed: {app_name}")
-        return [Launch(app_entry.target), WaitForeground(app_entry.window_title)]
+        return [LaunchInstalled(installed), WaitForApp(installed)]
+
+    if action.kind is ActionType.CLOSE_APP:
+        app = resolve_app(action.args["app"], config, catalog)
+        if app is None:
+            raise ExecError(f"app not allowed: {action.args['app']}")
+        return [CloseApp(app)]
 
     if action.kind is ActionType.NEW_TAB:
         return [RequireBrowser(), Hotkey(("ctrl", "t"))]
@@ -200,6 +249,14 @@ class OSBackend(Protocol):
 
     def lock(self) -> None: ...
 
+    def launch_installed(self, app: InstalledApp) -> None: ...
+
+    def app_windows(self, app: InstalledApp) -> list[WindowInfo]: ...
+
+    def app_in_front(self, app: InstalledApp) -> bool: ...
+
+    def close_window(self, handle: int) -> None: ...
+
     def foreground_title(self) -> str: ...
 
     def foreground_process(self) -> str: ...
@@ -225,25 +282,56 @@ class Executor:
         cancel_event: threading.Event,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        catalog: AppCatalog = _NO_APPS,
     ) -> None:
+        self._catalog = catalog
         self._backend = backend
         self._config = config
         self._cancel_event = cancel_event
         self._sleep = sleep
         self._clock = clock
 
+    def window_count(self, name: str) -> int | None:
+        """How many windows an app has open. None in practice mode or if unknown."""
+        app = resolve_app(name, self._config, self._catalog)
+        if app is None or self._config.executor.dry_run or self._is_terminal(app, []):
+            return None
+        return len(self._backend.app_windows(app))
+
+    def _is_terminal(self, app: InstalledApp, windows: Sequence[WindowInfo]) -> bool:
+        blocked = {p.lower() for p in self._config.executor.no_type_processes}
+        own_program = app.app_id.lower().rsplit("\\", 1)[-1]
+        return own_program in blocked or any(w.process in blocked for w in windows)
+
+    def _close_app(self, app: InstalledApp) -> tuple[str, str] | None:
+        windows = self._backend.app_windows(app)
+        if self._is_terminal(app, windows):
+            return ("failed", "closing a terminal is blocked")
+        if not windows:
+            return ("failed", "app is not open")
+        for window in windows:
+            if self._cancel_event.is_set():
+                return ("cancelled", "cancelled")
+            self._backend.close_window(window.handle)
+        outcome = self._poll(lambda: not self._backend.app_windows(app))
+        if outcome == "focus timeout":
+            return ("failed", "app is still open")
+        return ("cancelled", "cancelled") if outcome else None
+
     def _wait_foreground(self, expected_title: str) -> str | None:
+        needle = expected_title.lower()
+        return self._poll(lambda: needle in self._backend.foreground_title().lower())
+
+    def _poll(self, is_done: Callable[[], bool]) -> str | None:
         timeout_s = self._config.executor.focus_timeout_s
         interval_s = self._config.executor.poll_interval_ms / 1000.0
         deadline = self._clock() + timeout_s
         max_polls = max(1, math.ceil(timeout_s / interval_s) + 2)
-        needle = expected_title.lower()
 
         for _ in range(max_polls):
             if self._cancel_event.is_set():
                 return "cancelled"
-            title = self._backend.foreground_title()
-            if needle in title.lower():
+            if is_done():
                 return None
             now = self._clock()
             remaining = deadline - now
@@ -277,6 +365,17 @@ class Executor:
         if isinstance(step, WindowCommand):
             self._backend.window(step.command)
             return None
+        if isinstance(step, LaunchInstalled):
+            self._backend.launch_installed(step.app)
+            return None
+        if isinstance(step, WaitForApp):
+            app = step.app
+            outcome = self._poll(lambda: self._backend.app_in_front(app))
+            if outcome is None:
+                return None
+            return ("cancelled" if outcome == "cancelled" else "failed", outcome)
+        if isinstance(step, CloseApp):
+            return self._close_app(step.app)
         if isinstance(step, LockPC):
             self._backend.lock()
             return None
@@ -332,7 +431,7 @@ class Executor:
             )
 
         try:
-            steps = plan(action, self._config)
+            steps = plan(action, self._config, self._catalog)
         except ExecError as exc:
             return ExecResult(
                 status="failed",
@@ -403,6 +502,18 @@ class _DryRunOnlyBackend:
 
     def lock(self) -> None:
         raise AssertionError("dry-run CLI must never call lock")
+
+    def launch_installed(self, app: InstalledApp) -> None:
+        raise AssertionError("dry-run CLI must never call launch_installed")
+
+    def app_windows(self, app: InstalledApp) -> list[WindowInfo]:
+        raise AssertionError("dry-run CLI must never call app_windows")
+
+    def app_in_front(self, app: InstalledApp) -> bool:
+        raise AssertionError("dry-run CLI must never call app_in_front")
+
+    def close_window(self, handle: int) -> None:
+        raise AssertionError("dry-run CLI must never call close_window")
 
     def foreground_title(self) -> str:
         raise AssertionError("dry-run CLI must never call foreground_title")

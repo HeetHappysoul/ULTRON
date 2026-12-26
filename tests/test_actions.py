@@ -10,6 +10,7 @@ from ultron.actions import Action, ActionError, ActionType, parse_action, safe_p
 def test_action_type_exact_members() -> None:
     assert [member.value for member in ActionType] == [
         "open_app",
+        "close_app",
         "new_tab",
         "close_tab",
         "type_text",
@@ -31,7 +32,7 @@ def test_action_type_exact_members() -> None:
         "exit",
         "none",
     ]
-    assert len(ActionType) == 21
+    assert len(ActionType) == 22
 
 
 @pytest.mark.parametrize(

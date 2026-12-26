@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ultron.actions import ASSISTANT_KINDS, Action, ActionType
+from ultron.apps import AppCatalog, without_brackets
 from ultron.config import Config
 from ultron.durations import say_duration
 from ultron.executor import Executor
@@ -48,6 +49,10 @@ _FAILURES = {
     "closing a terminal is blocked": (
         "I don't close terminals. I might be running in that one."
     ),
+    "app is not open": "It isn't open.",
+    "app is still open": (
+        "I asked it to close, but it's still open. It may be waiting for you to save."
+    ),
 }
 
 HELP_TEXT = (
@@ -83,7 +88,10 @@ def read_battery() -> Battery | None:
 
 def display_name(name: str) -> str:
     """Name of an app or site as it should be read out."""
-    return _DISPLAY_NAMES.get(name, name.title())
+    if name in _DISPLAY_NAMES:
+        return _DISPLAY_NAMES[name]
+    # Start menu names already have their own capitals, such as "MySQL Workbench".
+    return name.title() if name.islower() else name
 
 
 def key_terms(config: Config) -> list[str]:
@@ -97,6 +105,8 @@ def describe(action: Action) -> str:
     match action.kind:
         case ActionType.OPEN_APP:
             return f"open {display_name(args['app'])}"
+        case ActionType.CLOSE_APP:
+            return f"close {display_name(args['app'])}"
         case ActionType.OPEN_SITE:
             return f"open {display_name(args['site'])}"
         case ActionType.SEARCH_YOUTUBE:
@@ -157,6 +167,8 @@ def _finished_text(action: Action) -> str:
     match action.kind:
         case ActionType.OPEN_APP:
             return f"{display_name(action.args['app'])} is open."
+        case ActionType.CLOSE_APP:
+            return f"{display_name(action.args['app'])} is closed."
         case ActionType.OPEN_SITE:
             return f"Opening {display_name(action.args['site'])}."
         case ActionType.SEARCH_YOUTUBE | ActionType.WEB_SEARCH:
@@ -179,9 +191,10 @@ class Assistant:
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = datetime.now,
         battery: Callable[[], Battery | None] = read_battery,
+        catalog: AppCatalog | None = None,
     ) -> None:
         self._executor = executor
-        self._understander = Understander.from_config(config)
+        self._understander = Understander.from_config(config, catalog)
         self._answer_timeout = config.assistant.answer_timeout_s
         self._clock = clock
         self._now = now
@@ -235,18 +248,34 @@ class Assistant:
             case "ok":
                 return self._run(meant.actions)
             case "ask":
+                question = self._question(meant.actions)
+                if "?" not in question:
+                    return Reply(question, "not_open")
                 self._pending = meant.actions
                 self._listen_until = self._clock() + self._answer_timeout
-                steps = " and ".join(describe(action) for action in meant.actions)
-                return Reply(f"Should I {steps}?", "ask", actions=meant.actions)
+                return Reply(question, "ask", actions=meant.actions)
+            case "which":
+                names = meant.name.split(" or ")
+                short = [without_brackets(name) for name in names]
+                if len(set(short)) == len(names):
+                    names = short
+                return Reply(
+                    f"I found {' and '.join(names)}. Say which one, for example: "
+                    f"open {names[0]}.",
+                    "which",
+                )
+            case "close_site":
+                return Reply(
+                    "That's a website. Go to its tab and say: close this tab.",
+                    "close_site",
+                )
             case "refused":
                 return Reply("Okay, I won't do anything.", "refused", speak=False)
             case "empty":
                 return Reply("I didn't hear a command.", "empty", speak=False)
             case "unknown_name":
                 return Reply(
-                    f"I don't have {meant.name} on my list. You can add it to the "
-                    "config file.",
+                    f"I can't find an app called {meant.name} on this PC.",
                     "unknown_name",
                 )
             case "unclear_time":
@@ -255,6 +284,18 @@ class Assistant:
                     "unclear_time",
                 )
         return Reply("Sorry, I don't know that one. Say help for ideas.", "unknown")
+
+    def _question(self, actions: tuple[Action, ...]) -> str:
+        """Ask before acting, or say so at once if there is nothing to close."""
+        question = f"Should I {' and '.join(describe(action) for action in actions)}?"
+        if len(actions) == 1 and actions[0].kind is ActionType.CLOSE_APP:
+            name = actions[0].args["app"]
+            count = self._executor.window_count(name)
+            if count == 0:
+                return f"{display_name(name)} isn't open."
+            if count is not None and count > 1:
+                question += f" It has {count} windows."
+        return question
 
     def _run(self, actions: tuple[Action, ...]) -> Reply:
         """Run steps in order and stop at the first one that fails."""

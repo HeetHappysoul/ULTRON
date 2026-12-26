@@ -3,6 +3,8 @@ import sys
 import webbrowser
 from typing import Any
 
+from ultron.apps import InstalledApp, WindowInfo, owns_window
+
 _KEY_ALIASES: dict[str, str] = {
     "control": "ctrl",
     "escape": "esc",
@@ -14,6 +16,19 @@ _KEY_ALIASES: dict[str, str] = {
 }
 
 
+_DWMWA_CLOAKED = 14
+
+
+def _window_app_id(hwnd: int) -> str:
+    from win32com.propsys import propsys, pscon
+
+    try:
+        store = propsys.SHGetPropertyStoreForWindow(hwnd, propsys.IID_IPropertyStore)
+        return store.GetValue(pscon.PKEY_AppUserModel_ID).GetValue() or ""
+    except Exception:  # noqa: BLE001 - most windows have no ID of their own
+        return ""
+
+
 class WindowsBackend:
     """Real Windows OSBackend using pywin32, pynput, os.startfile, and webbrowser."""
 
@@ -21,12 +36,14 @@ class WindowsBackend:
         if sys.platform != "win32":
             raise RuntimeError("WindowsBackend is only supported on Windows")
 
+        import pythoncom
         import win32api
         import win32con
         import win32gui
         import win32process
         from pynput import keyboard
 
+        pythoncom.CoInitialize()  # Needed to read app IDs from windows.
         self._win32api = win32api
         self._win32con = win32con
         self._win32gui = win32gui
@@ -82,6 +99,89 @@ class WindowsBackend:
             self._win32gui.PostMessage(hwnd, self._win32con.WM_CLOSE, 0, 0)
         else:
             raise ValueError(f"Unsupported window command: {command!r}")
+
+    def launch_installed(self, app: InstalledApp) -> None:
+        """Launch a Start menu app by ID, the same way the Start menu does."""
+        os.startfile(f"shell:AppsFolder\\{app.app_id}")
+
+    def app_windows(self, app: InstalledApp) -> list[WindowInfo]:
+        """Open windows that belong to an app."""
+        handles: list[int] = []
+        self._win32gui.EnumWindows(lambda hwnd, _extra: handles.append(hwnd) or True, None)
+        windows = (self._window_info(hwnd) for hwnd in handles if self._is_app_window(hwnd))
+        return [window for window in windows if owns_window(app, window)]
+
+    def app_in_front(self, app: InstalledApp) -> bool:
+        """True when the window in focus belongs to an app."""
+        hwnd = self._win32gui.GetForegroundWindow()
+        return bool(hwnd) and owns_window(app, self._window_info(hwnd))
+
+    def close_window(self, handle: int) -> None:
+        """Ask one window to close, the same as clicking X."""
+        self._win32gui.PostMessage(handle, self._win32con.WM_CLOSE, 0, 0)
+
+    def _is_app_window(self, hwnd: int) -> bool:
+        """A window the user can see: not a tooltip, a dialog or a suspended app."""
+        import ctypes
+
+        gui, con = self._win32gui, self._win32con
+        if not gui.IsWindowVisible(hwnd) or not gui.GetWindowText(hwnd):
+            return False
+        if gui.GetWindow(hwnd, con.GW_OWNER):
+            return False
+        if gui.GetWindowLong(hwnd, con.GWL_EXSTYLE) & con.WS_EX_TOOLWINDOW:
+            return False
+        cloaked = ctypes.c_int(0)
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            hwnd, _DWMWA_CLOAKED, ctypes.byref(cloaked), ctypes.sizeof(cloaked)
+        )
+        return cloaked.value == 0
+
+    def _window_info(self, hwnd: int) -> WindowInfo:
+        exe_path, process_id = self._process_info(hwnd)
+        return WindowInfo(
+            handle=hwnd,
+            exe_path=exe_path,
+            window_class=self._win32gui.GetClassName(hwnd),
+            window_id=_window_app_id(hwnd),
+            process_id=process_id,
+            description=self._description(exe_path),
+        )
+
+    def _process_info(self, hwnd: int) -> tuple[str, str]:
+        """Program path and packaged app ID, or empty text if Windows won't say."""
+        import ctypes
+
+        try:
+            _tid, pid = self._win32process.GetWindowThreadProcessId(hwnd)
+            handle = self._win32api.OpenProcess(
+                self._win32con.PROCESS_QUERY_LIMITED_INFORMATION, False, pid
+            )
+        except Exception:  # noqa: BLE001 - a protected program is simply not matched
+            return "", ""
+        try:
+            length = ctypes.c_uint32(256)
+            buffer = ctypes.create_unicode_buffer(length.value)
+            failed = ctypes.windll.kernel32.GetApplicationUserModelId(
+                ctypes.c_void_p(int(handle)), ctypes.byref(length), buffer
+            )
+            path = self._win32process.GetModuleFileNameEx(handle, 0)
+            return path, "" if failed else buffer.value
+        except Exception:  # noqa: BLE001 - see above
+            return "", ""
+        finally:
+            self._win32api.CloseHandle(handle)
+
+    def _description(self, exe_path: str) -> str:
+        """The program's own name for itself, e.g. "Visual Studio Code"."""
+        try:
+            language, codepage = self._win32api.GetFileVersionInfo(
+                exe_path, "\\VarFileInfo\\Translation"
+            )[0]
+            key = f"\\StringFileInfo\\{language:04x}{codepage:04x}\\FileDescription"
+            return self._win32api.GetFileVersionInfo(exe_path, key) or ""
+        except Exception:  # noqa: BLE001 - many programs have no description
+            return ""
 
     def lock(self) -> None:
         """Lock the PC. Windows ignores a simulated Win+L, so this calls the API."""

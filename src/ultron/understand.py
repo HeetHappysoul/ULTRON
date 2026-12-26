@@ -11,12 +11,14 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from ultron.actions import Action, ActionType, parse_action, safe_parse
+from ultron.apps import AppCatalog
 from ultron.config import Config
 from ultron.durations import parse_duration
 from ultron.router import RuleRouter, normalize, strip_leading_fillers
 
 RUN_SCORE = 0.84
 ASK_SCORE = 0.72
+_CLOSE_TARGET_SCORE = 0.6
 _CLEAR_LEAD = 0.05
 _MAX_STEPS = 3
 
@@ -391,6 +393,9 @@ _LOOSE_OPEN_RE = re.compile(
 _AROUND_OPEN_RE = re.compile(
     r"^(?:get (.+) (?:running|going|open|started)|(?:put|get) (.+) (?:on|up on) (?:the |my )?screen)$"
 )
+_CLOSE_RE = re.compile(
+    r"^(?:close down|close|quit|exit|shut down|shut|end|kill) (?:all )?(.+?)(?: windows?)?$"
+)
 _REASON_RE = re.compile(r" (?:because|cause|so that|so i|i want|i need|i have) .+$")
 # Politeness and small talk around a command, removed before matching.
 _LEAD_RE = re.compile(
@@ -476,7 +481,8 @@ _NO = frozenset(["no", "nope", "nah", "cancel", "stop", "dont", "wrong"]) | {
 class Understanding:
     """What Ultron thinks was meant.
 
-    status is one of: ok, ask, refused, empty, unknown, unknown_name, unclear_time.
+    status is one of: ok, ask, refused, empty, unknown, unknown_name, unclear_time,
+    which (name holds the choices) or close_site.
     """
 
     status: str
@@ -506,7 +512,12 @@ def _similar(left: str, right: str) -> float:
 
 def is_risky(action: Action) -> bool:
     """Actions that could lose work, change a document or send something by mistake."""
-    if action.kind in (ActionType.CLOSE_TAB, ActionType.LOCK_PC, ActionType.EXIT):
+    if action.kind in (
+        ActionType.CLOSE_APP,
+        ActionType.CLOSE_TAB,
+        ActionType.LOCK_PC,
+        ActionType.EXIT,
+    ):
         return True
     if action.kind is ActionType.WINDOW:
         return action.args["command"] == "close"
@@ -514,6 +525,8 @@ def is_risky(action: Action) -> bool:
 
 
 def _always_ask(action: Action) -> bool:
+    if action.kind is ActionType.CLOSE_APP:
+        return True
     return action.kind is ActionType.WINDOW and action.args["command"] == "close"
 
 
@@ -534,7 +547,17 @@ def parse_answer(text: str) -> bool | None:
 class Understander:
     """Turn one utterance into validated actions, a question, or a clear refusal."""
 
-    def __init__(self, apps: Iterable[str], sites: Iterable[str] = ()) -> None:
+    def __init__(
+        self,
+        apps: Iterable[str],
+        sites: Iterable[str] = (),
+        catalog: AppCatalog | None = None,
+    ) -> None:
+        self._catalog = catalog or AppCatalog()
+        self._installed = {
+            said: parse_action({"action": "open_app", "app": name})
+            for said, name in self._catalog.spoken_names().items()
+        }
         self._router = RuleRouter()
         self._phrases: dict[str, Action] = {}
         for payload, phrases in _PHRASES:
@@ -555,9 +578,11 @@ class Understander:
                 self._names.setdefault(alias, self._names[target])
 
     @classmethod
-    def from_config(cls, config: Config) -> "Understander":
-        """Build from the [apps] and [sites] tables."""
-        return cls(config.apps, config.sites)
+    def from_config(
+        cls, config: Config, catalog: AppCatalog | None = None
+    ) -> "Understander":
+        """Build from the [apps] and [sites] tables and the installed apps."""
+        return cls(config.apps, config.sites, catalog)
 
     def understand(self, text: str) -> Understanding:
         """Understand a whole utterance, which may hold up to three commands."""
@@ -591,7 +616,7 @@ class Understander:
         if routed.action is not None:
             return self._from_router(routed.action, routed.matched_rule or "")
 
-        for finder in (self._search, self._timer, self._open):
+        for finder in (self._search, self._timer, self._open, self._close_named):
             found = finder(text, tidy)
             if found is not None:
                 return found
@@ -639,15 +664,60 @@ class Understander:
                 return None
             wanted = next(group for group in loose.groups() if group)
         wanted = _REASON_RE.sub("", wanted)
+        return self._named(wanted, "open <name>")
+
+    def _close_named(self, _text: str, norm: str) -> Understanding | None:
+        match = _CLOSE_RE.match(norm)
+        if not match:
+            return None
+        found = self._named(_REASON_RE.sub("", match[1]), "close <name>")
+        if found is None or found.status != "ok":
+            return found
+        if any(action.kind is ActionType.OPEN_SITE for action in found.actions):
+            return Understanding("close_site", rule=found.rule)
+        return Understanding("ok", tuple(map(_to_close, found.actions)), found.rule)
+
+    def _named(self, wanted: str, rule: str) -> Understanding | None:
+        """Look up one name, or several joined by "and"."""
+        whole = self._lookup(_trim_name(wanted), rule)
+        if whole is not None:
+            return whole
         actions: list[Action] = []
         for name in wanted.split(" and "):
-            action = self._names.get(_trim_name(name))
-            if action is None:
-                return None
-            actions.append(action)
+            found = self._lookup(_trim_name(name), rule)
+            if found is None or found.status != "ok":
+                return found
+            actions += found.actions
         if len(actions) > _MAX_STEPS:
             return None
-        return Understanding("ok", tuple(actions), "open <name>")
+        return Understanding("ok", tuple(actions), rule)
+
+    def _lookup(self, said: str, rule: str) -> Understanding | None:
+        action = self._names.get(said)
+        if action is not None:
+            return Understanding("ok", (action,), rule)
+        names = self._catalog.matches(said)
+        if len(names) > 1:
+            return Understanding("which", rule=rule, name=" or ".join(names))
+        if names:
+            return Understanding("ok", (self._installed_action(names[0]),), rule)
+        return None
+
+    @staticmethod
+    def _installed_action(name: str) -> Action:
+        return parse_action({"action": "open_app", "app": name})
+
+    def _near_installed(self, said: str) -> Understanding | None:
+        """A misheard or shortened installed app. Always asks: there are many names."""
+        near = self._best(said, self._installed)
+        if near is not None:
+            return Understanding("ask", near.actions, near.rule)
+        starts = self._catalog.starting_with(said)
+        if len(starts) == 1:
+            return Understanding(
+                "ask", (self._installed_action(starts[0]),), f"starts with: {said}"
+            )
+        return None
 
     def _joined(self, text: str, *, close: bool) -> Understanding | None:
         """Split "A and B" only where both sides are commands on their own."""
@@ -695,9 +765,25 @@ class Understander:
         if opening:
             # Compare names only. The shared word "open" would inflate every score.
             named = self._best(_trim_name(opening[opening.lastindex or 1]), self._names)
+            if named is None and _OPEN_RE.match(norm):
+                named = self._near_installed(_trim_name(opening[2]))
             if named is not None:
                 return named
-        return self._best(phrase, self._phrases) or self._at_one_end(phrase)
+        found = self._best(phrase, self._phrases)
+        closing = _CLOSE_RE.match(norm)
+        if found is not None and found.rule.startswith("close to: close "):
+            # "Close the door" shares only the verb with "close window", and "open the
+            # window" shares only the object. Both must fit.
+            target = found.rule.removeprefix("close to: close ")
+            said = _trim_name(closing[1]) if closing else ""
+            if _similar(said, target) < _CLOSE_TARGET_SCORE:
+                found = None
+        if found is None and closing:
+            said = _trim_name(closing[1])
+            named = self._best(said, self._names) or self._near_installed(said)
+            if named is not None and named.actions[0].kind is ActionType.OPEN_APP:
+                return Understanding("ask", (_to_close(named.actions[0]),), named.rule)
+        return found or self._at_one_end(phrase)
 
     def _at_one_end(self, phrase: str) -> Understanding | None:
         """Catch "it's so noisy, turn it down" and "lock my computer, I'm leaving".
@@ -740,7 +826,16 @@ class Understander:
             name = _trim_name(opening[2])
             if len(name.split()) <= 2:
                 return Understanding("unknown_name", rule="open <name>", name=name)
+        closing = _CLOSE_RE.match(norm)
+        if closing and norm.startswith(("close ", "quit ")):
+            name = _trim_name(closing[1])
+            if len(name.split()) <= 2:
+                return Understanding("unknown_name", rule="close <name>", name=name)
         return Understanding("unknown")
+
+
+def _to_close(action: Action) -> Action:
+    return parse_action({"action": "close_app", "app": action.args["app"]})
 
 
 def _trim_name(name: str) -> str:
