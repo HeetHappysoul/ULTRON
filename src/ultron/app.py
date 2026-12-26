@@ -14,10 +14,20 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from ultron.actions import Action, ActionType
 from ultron.apps import load_catalog
-from ultron.assistant import Assistant, Reply, key_terms, second_terms
+from ultron.assistant import Assistant, Reply, describe, key_terms, second_terms
 from ultron.audio import MicSource, PTTWorker, PushToTalk
-from ultron.bar import LISTENING, THINKING, Bar, BarView, NoBar, VoiceBar, view_for
+from ultron.bar import (
+    LISTENING,
+    THINKING,
+    Bar,
+    BarView,
+    NoBar,
+    VoiceBar,
+    view_for,
+    working_on,
+)
 from ultron.config import Config, ConfigError, load_config
 from ultron.executor import Executor, OSBackend, _DryRunOnlyBackend
 from ultron.hotkeys import HotkeyListener, is_known_key
@@ -33,6 +43,7 @@ _POLL_S = 0.05
 _ECHO_TAIL_S = 0.3
 # Silence before a clip changes how the model hears "Ultron", so try two amounts.
 _NAME_LEADS_S = (0.6, 0.3)
+_SCREENSHOT_S = 0.8  # Windows takes the picture a moment after the keys are pressed.
 _CANCELLED = view_for("cancelled", "Cancelled.")
 _QUIET_LEVEL = 0.006  # Below this, a recording is close to silence.
 
@@ -264,6 +275,14 @@ def run_text(session: Session) -> None:
         session.tick()
 
 
+def show_control(bar: Bar, action: Action) -> None:
+    """Show that Ultron is controlling the PC, right before it does."""
+    if action.kind is ActionType.SCREENSHOT:
+        bar.vanish(_SCREENSHOT_S)  # The picture is of the user's screen, not of Ultron.
+    else:
+        bar.show(working_on(describe(action)))
+
+
 def _connect_level(bar: Bar, level: Callable[[], float]) -> None:
     """Let the bar move with the voice."""
     if isinstance(bar, VoiceBar):
@@ -354,6 +373,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     speaker: Speaker = SilentSpeaker()
     bar: Bar = NoBar()
+    stt: STTEngine | None = None
     try:
         config = load_config(args.config)
         if args.get_model:
@@ -366,13 +386,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         backend: OSBackend = WindowsBackend() if args.live else _DryRunOnlyBackend()
         cancel = threading.Event()
         catalog = load_catalog()
-        executor = Executor(backend, config, cancel, catalog=catalog)
+        executor = Executor(
+            backend,
+            config,
+            cancel,
+            catalog=catalog,
+            on_control=lambda action: show_control(bar, action),
+        )
         assistant = Assistant(
             config, executor, catalog=catalog, meaning=load_meaning(config)
         )
         options: dict[str, Any] = {}
         if not args.text:
-            options["stt"] = _load_stt(config)
+            stt = options["stt"] = _load_stt(config)
             options["latency"] = LatencyLogger(
                 config.telemetry.log_dir, config.telemetry.latency_file
             )
@@ -405,4 +431,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     finally:
         speaker.close()
         bar.close()
+        if isinstance(stt, MoonshineSTT):
+            stt.close()
     return 0

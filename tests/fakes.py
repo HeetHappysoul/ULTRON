@@ -100,6 +100,9 @@ class FakeBackend:
     def box_shows(self, key: int, text: str) -> bool | None:
         return contains_text(self._typed.get(key, ""), text)
 
+    def focus_shows(self, text: str) -> bool | None:
+        return contains_text(self._typed.get(self._cursor, ""), text)
+
     def close_window(self, handle: int) -> None:
         self._record("close_window", handle)
         if not self._stubborn:

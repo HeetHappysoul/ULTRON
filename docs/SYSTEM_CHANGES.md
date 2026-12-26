@@ -185,3 +185,21 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** med
 - **Result:** Everything opened was closed, and the temporary profile was deleted. One early screenshot attempt captured part of the user's screen, because the bar was hidden behind other windows. Those pictures were deleted at once and never committed. Later pictures show only the bar's own window.
 - **Undo:** Not needed.
+
+## 2026-12-26 15:29 | T20 | Typing tests in real Notepad
+- **Why:** The human's live test typed "ello ddddd" instead of "hello world".
+- **Command:** A temporary script opens its own temporary text file in Notepad, types into it, saves it and closes only that tab.
+- **Touches:** Notepad, one temporary file. Other tabs and windows are not typed into or closed.
+- **Kill switch:** Before every action the script checks that its own file name is in the title of the window in front, and stops if not.
+- **Risk:** med (the human asked the agent to test it)
+- **Result:** see docs/PROGRESS.md, T20.
+- **Undo:** The temporary file is deleted.
+
+## 2026-12-26 15:40 | T20 | Bar, screen edge and typing together
+- **Why:** Prove the new bar and screen edge never take focus and never disturb typing.
+- **Command:** A temporary script shows the bar and edge, opens its own temporary text file in Notepad and gives the real assistant "type ..." commands. It also looks, without clicking, for a save question in open Notepad windows.
+- **Touches:** Notepad, one temporary file. Other tabs and windows are not typed into or closed.
+- **Kill switch:** Every command is refused unless the script's own file name is in the title of the window in front.
+- **Risk:** med (the human asked the agent to test it)
+- **Result:** see docs/PROGRESS.md, T20.
+- **Undo:** The temporary file is deleted.

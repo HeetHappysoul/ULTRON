@@ -192,6 +192,13 @@ class MoonshineSTT:
         clip = np.concatenate([lead, np.asarray(audio, dtype=np.int16).reshape(-1)])
         return self._transcribe_with(self._second or self._transcriber, clip)
 
+    def close(self) -> None:
+        """Free the speech models now, so Ctrl+C does not interrupt their clean-up."""
+        for transcriber in {id(t): t for t in (self._transcriber, self._second)}.values():
+            if transcriber is not None and hasattr(transcriber, "close"):
+                transcriber.close()
+        self._transcriber = self._second = None
+
     def transcribe(self, audio: NDArray[np.int16]) -> TranscriptResult:
         """Transcribe a full int16 mono 16 kHz clip (non-streaming)."""
         return self._transcribe_with(self._transcriber, audio)

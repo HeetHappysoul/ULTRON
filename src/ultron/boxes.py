@@ -86,10 +86,10 @@ def pick_boxes(boxes: Sequence[TextBox], said: str) -> list[TextBox]:
 
 
 def contains_text(value: str, text: str) -> bool:
-    """Check that typed text arrived, ignoring how spaces were stored."""
+    """Check that typed text arrived exactly, ignoring only how spaces were stored."""
 
     def _plain(raw: str) -> str:
-        return re.sub(r"\s+", " ", raw.replace("\u200b", "")).strip().lower()
+        return re.sub(r"\s+", " ", raw.replace("\u200b", "")).strip()
 
     return _plain(text) in _plain(value)
 
@@ -202,6 +202,11 @@ class BoxFinder:
             if contains_text(value, text):
                 return True
         return False if readable else None
+
+    def focus_shows(self, text: str) -> bool | None:
+        """Check the box with the cursor. None if its text cannot be read."""
+        value = self._value(self._ui.GetFocusedElement)
+        return None if value is None else contains_text(value, text)
 
     def text(self, key: int) -> str:
         """Text in a box, or '' if it cannot be read."""

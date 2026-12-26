@@ -75,7 +75,7 @@ _FAILURES = {
     "password box": "I don't type into password boxes. Please do that one yourself.",
     "box not ready": "I found the box, but couldn't put the cursor in it.",
     "window changed": "Another window came to the front, so I stopped typing.",
-    "text not confirmed": "I typed it, but I can't see it in the box. Please check.",
+    "text not confirmed": "I typed it, but it doesn't look right. Please check it.",
     "app is behind": "It's open, but behind another window.",
     "app is not open": "It isn't open.",
     "app is still open": (
@@ -217,6 +217,8 @@ def _finished_text(action: Action) -> str:
             return f"Opening {display_name(action.args['site'])}."
         case ActionType.SEARCH_YOUTUBE | ActionType.WEB_SEARCH:
             return f"Here are the results for {action.args['query']}."
+        case ActionType.TYPE_TEXT | ActionType.TYPE_IN_BOX:
+            return f"Typed{describe(action).removeprefix('type')}."
         case ActionType.SCREENSHOT:
             return "Screenshot taken."
         case ActionType.LOCK_PC:

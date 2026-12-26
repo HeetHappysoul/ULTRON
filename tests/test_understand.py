@@ -252,3 +252,17 @@ def test_wordings_from_the_fourth_blind_test(
 ) -> None:
     meant = ultron.understand(said)
     assert (meant.status, [a.to_dict() for a in meant.actions]) == ("ok", [expected])
+
+
+@pytest.mark.parametrize(
+    "said", ["Open Notepad And right, hello world,", "open notepad and write hello world"]
+)
+def test_open_and_write(ultron: Understander, said: str) -> None:
+    actions = [a.to_dict() for a in ultron.understand(said).actions]
+    assert actions[0] == {"action": "open_app", "app": "notepad"}
+    assert actions[1]["action"] == "type_text"
+    assert actions[1]["text"].strip(",") == "hello world"
+
+
+def test_right_alone_is_not_write(ultron: Understander) -> None:
+    assert ultron.understand("mute and right now").status != "ok"

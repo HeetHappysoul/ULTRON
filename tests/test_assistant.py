@@ -352,7 +352,6 @@ class FakeMic:
     def wait_ready(self, _timeout: float) -> bool:
         return True
 
-    def discard(self) -> None: ...
 
 
 def _loop_config() -> object:

@@ -1,15 +1,15 @@
 # Handoff
 
-- **Current task:** T19 — on-screen bar
-- **Branch:** `task/T19-voice-bar` (from `main` at `059d81c`, which contains T00 to T18)
-- **Done:** The bar and its tests. 661 tests pass. T18 and everything before it is on `main`.
-- **Exact next step:** Human tries the bar live, then `APPROVED T19`.
+- **Current task:** T20 — typing fix, new bar, glowing screen edge
+- **Branch:** `task/T20-glow-bar` (from `task/T19-voice-bar`, which is from `main` at `059d81c`)
+- **Done:** Code and tests. 678 tests pass. T00 to T18 are on `main`. T19 is part of this branch.
+- **Exact next step:** Human tries it live, then `APPROVED T20`, which covers T19 too.
 - **Waiting on:** That live try. After it, the human records a 30 to 60 second demo for the README.
-- **Open questions:** Only one session should work on this repository at a time. `main` was once pushed from another session.
+- **Open questions:** Why closing Notepad with two windows failed once. Only one session should work on this repository at a time.
 - **Updated:** 2026-12-26 +05:30
 
 ## Needs hardware check
-1. `.venv\Scripts\python -m ultron --live`: hold F8 and speak. The bar should show "Listening" and move with your voice, then show what was heard and the reply.
-2. Say "open Notepad and type hello world". The text must go into Notepad while the bar is showing.
-3. Say "close Notepad". The bar should show the question until you answer.
-4. `--hands-free`: talk without saying "Ultron". The bar should stay away.
+1. `.venv\Scripts\python -m ultron --live`: hold F8 and speak at once, without waiting. Nothing should be cut off.
+2. Say "open Notepad and type hello world". The text must be exact, and the edge of the screen should glow while it works.
+3. Say "close Notepad" with two windows open. If one stays open, it should come to the front.
+4. Say "take a screenshot". The bar and the glow must not be in the picture.

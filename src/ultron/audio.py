@@ -40,10 +40,8 @@ class AudioSource(Protocol):
 
     def wait_ready(self, timeout: float) -> bool: ...
 
-    def discard(self) -> None: ...
 
-
-def _play_beep(freq_hz: int, duration_ms: int, *, wait: bool = False) -> None:
+def _play_beep(freq_hz: int, duration_ms: int) -> None:
     if sys.platform != "win32":
         return
 
@@ -55,10 +53,7 @@ def _play_beep(freq_hz: int, duration_ms: int, *, wait: bool = False) -> None:
         except (RuntimeError, OSError):
             pass
 
-    thread = threading.Thread(target=_beep, daemon=True)
-    thread.start()
-    if wait:
-        thread.join()
+    threading.Thread(target=_beep, daemon=True).start()
 
 
 class MicSource:
@@ -95,11 +90,6 @@ class MicSource:
     def wait_ready(self, timeout: float) -> bool:
         """Wait until sound is really arriving, not just until the mic was asked for."""
         return self._ready.wait(timeout)
-
-    def discard(self) -> None:
-        """Forget what was recorded so far, such as Ultron's own beep."""
-        with self._lock:
-            self._frames.clear()
 
     def prepare(self) -> None:
         """Set the microphone up without recording.
@@ -188,19 +178,20 @@ class PushToTalk:
         with self._lock:
             return self._state
 
-    def _emit_beep(self, freq_hz: int, *, wait: bool = False) -> None:
+    def _emit_beep(self, freq_hz: int) -> None:
         if not self._config.beep:
             return
         if self._beep_fn is not None:
             self._beep_fn(freq_hz, _BEEP_DURATION_MS)
         else:
-            _play_beep(freq_hz, _BEEP_DURATION_MS, wait=wait)
+            _play_beep(freq_hz, _BEEP_DURATION_MS)
 
     def press(self) -> bool:
         """Start recording if IDLE. The beep means the microphone is already on.
 
-        Beeping first told people to speak while the mic was still opening, which cost
-        the start of the sentence. The beep itself is cut from the recording.
+        The beep plays while Ultron already listens, and stays in the recording. Cutting
+        it out also cut the first word of anyone who spoke at once: 23 of 30 real
+        commands were understood then, and 29 or 30 with the beep left in.
         """
         with self._lock:
             if self._state is PTTState.RECORDING:
@@ -210,9 +201,7 @@ class PushToTalk:
             self._source.start()
             self._source.wait_ready(_MIC_READY_S)
             self.mic_ms = (self._clock() - asked_at) * 1000
-            if self._config.beep:
-                self._emit_beep(_START_BEEP_HZ, wait=True)
-                self._source.discard()
+            self._emit_beep(_START_BEEP_HZ)
             self._started_at = self._clock()
             self._state = PTTState.RECORDING
         return True

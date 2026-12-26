@@ -326,6 +326,8 @@ class OSBackend(Protocol):
 
     def box_shows(self, key: int, text: str) -> bool | None: ...
 
+    def focus_shows(self, text: str) -> bool | None: ...
+
     def foreground_title(self) -> str: ...
 
     def foreground_process(self) -> str: ...
@@ -352,7 +354,10 @@ class Executor:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         catalog: AppCatalog = _NO_APPS,
+        on_control: Callable[[Action], None] = lambda _action: None,
     ) -> None:
+        """on_control is called right before an action really touches the PC."""
+        self._on_control = on_control
         self._catalog = catalog
         self._backend = backend
         self._config = config
@@ -384,6 +389,9 @@ class Executor:
             self._backend.close_window(window.handle)
         outcome = self._poll(lambda: not self._backend.app_windows(app))
         if outcome == "focus timeout":
+            left = self._backend.app_windows(app)
+            if left:  # Usually it is asking about unsaved work, maybe behind others.
+                self._backend.bring_to_front(left[0].handle)
             return ("failed", "app is still open")
         return ("cancelled", "cancelled") if outcome else None
 
@@ -517,6 +525,17 @@ class Executor:
 
         return "focus timeout"
 
+    def _type_and_check(self, text: str) -> tuple[str, str] | None:
+        """Type where the cursor is, and never call garbled text done."""
+        window = self._backend.foreground_window()
+        failure = self._type_chunked(text, window)
+        if failure is not None:
+            return failure
+        self._poll(lambda: self._backend.focus_shows(text) is not False, _CONFIRM_WAIT_S)
+        if self._backend.focus_shows(text) is False:
+            return ("failed", "text not confirmed")
+        return None  # Shown, or the app does not let its text be read.
+
     def _type_chunked(self, text: str, window: int = 0) -> tuple[str, str] | None:
         """Type in small pieces. With a window given, stop if another takes over."""
         if not text:
@@ -537,7 +556,7 @@ class Executor:
             self._backend.hotkey(*step.keys)
             return None
         if isinstance(step, TypeText):
-            return self._type_chunked(step.text)
+            return self._type_and_check(step.text)
         if isinstance(step, OpenUrl):
             self._backend.open_url(step.url)
             return None
@@ -634,6 +653,8 @@ class Executor:
                 detail="dry run",
             )
 
+        if steps and not self._cancel_event.is_set():
+            self._on_control(action)
         steps_run = 0
         for step in steps:
             if self._cancel_event.is_set():
@@ -721,6 +742,9 @@ class _DryRunOnlyBackend:
 
     def box_shows(self, key: int, text: str) -> bool | None:
         raise AssertionError("dry-run CLI must never call box_shows")
+
+    def focus_shows(self, text: str) -> bool | None:
+        raise AssertionError("dry-run CLI must never call focus_shows")
 
     def foreground_title(self) -> str:
         raise AssertionError("dry-run CLI must never call foreground_title")

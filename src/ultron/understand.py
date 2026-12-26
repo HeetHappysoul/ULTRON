@@ -481,6 +481,8 @@ _NAME_TRIM_RE = re.compile(
 _JOIN_RE = re.compile(
     r"[\s,;.!?]+(?:and\s+then|and|then)\s+|[,;.!?]+\s+", re.IGNORECASE
 )
+# After opening an app, "right hello" is "write hello": the two sound the same.
+_THEN_WRITE_RE = re.compile(r"^(?:write|right|typed|types)[\s,]+(.+)$", re.IGNORECASE)
 _AND_RE = re.compile(r"\b(?:and|then)\b", re.IGNORECASE)
 _CLAUSE_RE = re.compile(r"[,.;!?]+\s+")
 _WRITE_DOWN_RE = re.compile(r"^(?:write|note)\s+down\s+(.+)$", re.IGNORECASE)
@@ -954,6 +956,12 @@ class Understander:
             left = self._part(left_text, close=close)
             if left is None:
                 continue
+            opens = left.actions and left.actions[-1].kind in (
+                ActionType.OPEN_APP,
+                ActionType.SWITCH_APP,
+            )
+            if opens and (written := _THEN_WRITE_RE.match(right_text.strip())):
+                right_text = f"type {written[1]}"
             right = self._part(right_text, close=close) or self._joined(
                 right_text, close=close
             )

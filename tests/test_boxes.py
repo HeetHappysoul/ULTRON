@@ -95,8 +95,11 @@ def test_picking_a_box(boxes: list[TextBox], said: str, found: list[TextBox]) ->
     assert pick_boxes(boxes, said) == found
 
 
-def test_contains_text_ignores_spacing_and_case() -> None:
-    assert contains_text("Say\u00a0 Hello  World", "hello world")
+def test_contains_text_ignores_spacing_but_not_capitals() -> None:
+    """Ignoring capitals hid the Caps Lock fault: "MUMBAI" passed for "mumbai"."""
+    assert contains_text("Say\u00a0 Hello  World", "Hello World")
+    assert not contains_text("HELLO WORLD", "hello world")
+    assert not contains_text("ello ddddd", "hello world")
     assert not contains_text("hello", "hello world")
 
 
@@ -121,7 +124,7 @@ def _keys(backend: FakeBackend) -> list[tuple[str, tuple]]:
 
 def test_types_into_the_right_box_and_checks_it() -> None:
     text, backend = _say("type lofi music in the search box", boxes=[ADDRESS, SEARCH, MESSAGE])
-    assert text == "Done: type lofi music in the search box."
+    assert text == "Typed lofi music in the search box."
     assert _keys(backend) == [
         ("focus_box", (1,)), ("hotkey", ("ctrl", "a")), ("type_text", ("lofi music",)),
     ]
@@ -167,7 +170,7 @@ def test_enter_is_not_pressed_if_the_text_did_not_arrive() -> None:
     text, backend = _say(
         "type hello in the message box and press enter", boxes=[MESSAGE], lose_text=True
     )
-    assert "can't see it" in text
+    assert "doesn't look right" in text
     assert ("hotkey", ("enter",)) not in backend.calls
 
 
@@ -205,7 +208,7 @@ def test_waits_for_the_page_before_using_the_address_bar(
 
 def test_address_bar_is_used_when_the_page_has_no_search_box() -> None:
     text, backend = _say("type hi in the search box", boxes=[ADDRESS])
-    assert text.startswith("Done")
+    assert text.startswith("Typed")
     assert ("focus_box", (ADDRESS.key,)) in backend.calls
 
 

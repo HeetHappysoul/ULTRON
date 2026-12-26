@@ -480,3 +480,15 @@ def test_assistant_actions_never_reach_the_backend() -> None:
     backend = FakeBackend()
     assert _run({"action": "set_timer", "seconds": "5"}, backend).status == "skipped"
     assert backend.calls == []
+
+
+@pytest.mark.parametrize(("dry_run", "signals"), [(True, 0), (False, 1)])
+def test_control_is_signalled_only_when_the_pc_is_really_used(dry_run: bool, signals: int) -> None:
+    seen: list[Action] = []
+    backend = FakeBackend()
+    executor = Executor(
+        backend, _make_config(dry_run=dry_run), threading.Event(), on_control=seen.append
+    )
+    executor.execute(parse_action({"action": "volume", "change": "up"}))
+    executor.execute(Action(kind=ActionType.NONE, args={"reason": "negation"}))
+    assert len(seen) == signals

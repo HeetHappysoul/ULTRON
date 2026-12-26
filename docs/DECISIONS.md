@@ -261,3 +261,23 @@
 - **Found while testing:** Windows gives focus to the first window of a new program, whatever its style says. It happened in 9 of 10 fresh starts, but never when one program opened several bars, so the first test missed it. The bar is now the program's second window behind a hidden first one: 0 of 10. The test starts a new program for every try.
 - **Privacy:** In hands-free mode nothing is shown until Ultron is called, and then only the command.
 - **Trade-off:** Display only. It has no buttons, and it appears on the main screen only.
+
+## 2026-12-26 | T20 | Type one letter at a time, then read it back
+- **Choice:** Send each letter by itself, 16 ms apart. After typing, read the text at the cursor and report a problem if it differs, including capitals.
+- **Why:** Windows 11 Notepad lost and repeated letters that arrived all at once: "Hello World" became "ello ddddd", and Ultron still said it was done. In real Notepad, exact tries were 0 of 6 at 3 ms, 5 of 6 at 6 ms and 6 of 6 at 12 ms.
+- **Changed from T16:** T16 sent all letters in one go. It was only tested in a browser, which hid the fault.
+- **Trade-off:** 60 letters take about one second. An app that does not let its text be read is still reported as done.
+
+## 2026-12-26 | T20 | Keep the beep in the recording
+- **Choice:** Record from the moment the microphone opens, beep included.
+- **Why:** The first 0.13 seconds used to be thrown away. When a person spoke at once, only 23 of 30 recorded commands were understood. With the beep left in, 29 or 30 were.
+
+## 2026-12-26 | T20 | Draw the bar as pixels, with motion adapted from Bol
+- **Choice:** Draw the bar with numpy and show it in a see-through Windows window. This replaces Tk (T19), which cannot draw soft light. The voice bars and turning border light are adapted from Bol (MIT licence, credited), with other colours and proportions.
+- **Focus rule is unchanged:** Never activated, never clicked. Checked in 10 fresh programs: 0 took focus.
+- **Cost:** About 18% of one core while listening, and almost nothing while hidden. No new packages.
+
+## 2026-12-26 | T20 | Light the screen edge only while Ultron controls the PC
+- **Choice:** The executor gives a signal right before it touches the PC. The edge glows from then until the work ends, for at least 1.4 seconds.
+- **Why:** It should mean one thing: Ultron is in control now. It stays dark while listening and in practice mode.
+- **Screenshots:** The bar and edge disappear first, so they are not in the picture.

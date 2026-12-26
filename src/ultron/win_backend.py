@@ -23,6 +23,9 @@ _INPUT_KEYBOARD = 1
 _KEY_UP = 0x0002
 _KEY_UNICODE = 0x0004
 _INPUT_SETTLE_S = 0.02
+# Windows 11 Notepad repeats or drops letters that arrive faster than it can read them:
+# "Hello World" became "ello ddddd". Exact tries out of 6: 0 at 3 ms, 5 at 6 ms, 6 at 12 ms.
+_LETTER_GAP_S = 0.016
 _UNUSED_KEY = 0xE8  # Listed as unassigned by Microsoft.
 
 
@@ -131,7 +134,9 @@ class WindowsBackend:
 
         Sending normal key presses typed "MUMBAI" for "mumbai" while Caps Lock was on.
         """
-        _send_text(text)
+        for character in text:
+            _send_text(character)
+            time.sleep(_LETTER_GAP_S)
 
     def open_url(self, url: str) -> None:
         """Open a URL in the default system browser."""
@@ -225,6 +230,10 @@ class WindowsBackend:
     def box_shows(self, key: int, text: str) -> bool | None:
         """Check that a box contains the text. None if it cannot be read."""
         return self._finder().shows(key, text)
+
+    def focus_shows(self, text: str) -> bool | None:
+        """Check the text next to the cursor. None if it cannot be read."""
+        return self._finder().focus_shows(text)
 
     def _is_app_window(self, hwnd: int) -> bool:
         """A window the user can see: not a tooltip, a dialog or a suspended app."""

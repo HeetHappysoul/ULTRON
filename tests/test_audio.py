@@ -40,8 +40,6 @@ class _FakeAudioSource:
         self.events.append("ready")
         return True
 
-    def discard(self) -> None:
-        self.events.append("discard")
 
 
 class _FakeClock:
@@ -264,7 +262,7 @@ def test_mic_source_refuses_non_windows(monkeypatch: pytest.MonkeyPatch) -> None
         MicSource()
 
 
-def test_beep_means_the_mic_is_already_on_and_is_cut_out() -> None:
+def test_beep_means_the_mic_is_already_on_and_nothing_is_cut() -> None:
     source = _FakeAudioSource(np.array([0, 1000, -1000], dtype=np.int16))
     clock = _FakeClock()
     ptt = PushToTalk(
@@ -276,7 +274,7 @@ def test_beep_means_the_mic_is_already_on_and_is_cut_out() -> None:
     assert ptt.press() is True
     clock.advance(1.0)
     assert ptt.release() is not None
-    assert source.events == ["start", "ready", "beep_880", "discard", "stop", "beep_660"]
+    assert source.events == ["start", "ready", "beep_880", "stop", "beep_660"]
 
 
 def test_without_a_beep_nothing_is_thrown_away() -> None:
@@ -335,7 +333,6 @@ def test_ptt_worker_survives_a_microphone_error() -> None:
         def wait_ready(self, _timeout: float) -> bool:
             return True
 
-        def discard(self) -> None: ...
 
     now = [0.0]
     events: queue.Queue[str | None] = queue.Queue()

@@ -156,3 +156,14 @@
 - Checked by the agent on real windows, with the human's recordings: two sentences were typed into a browser page while the bar was showing, and the bar never had focus. The page used a temporary profile, now deleted.
 - `ruff check .` clean and `pytest` 661 passed. No new packages.
 - Needs hardware check: how it feels with a real microphone.
+
+## 2026-12-26 | T20 — Typing fixed, new bar, glowing screen edge
+- Created branch `task/T20-glow-bar` from `task/T19-voice-bar`.
+- The human's live try of T19 failed: "Hello World" arrived in Notepad as "ello ddddd", and some speech was missed.
+- Typing: the fault was reproduced in real Notepad (0 of 6 exact) and fixed. After the fix: 5 of 6, 6 of 6 with a busy PC, then 16 of 16 with long text. The one miss was cut short at "jumps". It did not come back in the later runs and its cause is not known. Ultron now reads text back and says so if it is wrong.
+- Missed speech: the first 0.13 seconds of every recording were thrown away. Fixed. "Open Notepad and right hello" now means "write hello".
+- New bar and screen edge, tested together with the real assistant in Notepad: 12 of 12 texts exact, the edge lit 12 of 12 times, and the bar never had focus.
+- After the change: the human's 30 recordings 30 of 30, blind set 4 had 90 clean and 85 noisy of 100 done or asked first, and 0 of 50 ordinary sentences were acted on.
+- Not explained: closing Notepad with two windows failed once for the human. No save question was open when checked later. If an app stays open, its window now comes to the front.
+- `ruff check .` clean and `pytest` 678 passed. No new packages.
+- Needs hardware check: a real microphone, and how the bar and edge look on screen.
