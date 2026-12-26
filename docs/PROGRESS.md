@@ -66,3 +66,12 @@
 - Rewrote `README.md` (what works, limits, setup, decisions, AI workflow) and added an MIT `LICENSE`.
 - Followed the README setup steps in a clean clone on Windows 11 with Python 3.11: `ruff check .` passed, `pytest` gave 216 passed, and the dry-run commands printed the output shown in the README. `--live` and `--record` were not run.
 - Not merged: waiting for the human's approval, as `AGENTS.md` requires.
+
+## 2026-12-26 | T08 — Voice assistant
+- Created branch `task/T08-voice-assistant` from `main` (`bdbd715`) and merged `task/T07-stt` into it. `main` was not changed.
+- Added 15 actions (`actions.py`), a `[sites]` and an `[assistant]` config section, and matching executor steps and Windows backend calls.
+- Added `understand.py` (everyday wording, near matches, joined commands, yes/no), `durations.py`, `timers.py`, `speech.py`, `wake.py`, `assistant.py`, `app.py` and `python -m ultron`.
+- Fixed: a microphone error used to end the recording thread silently, and one shared cancel flag could lose an Esc press.
+- Added `evaluation/` with synthetic-voice tests. Blind set 1: 47/90 clean on frozen code `565acb8` (51 with the later scoring). Blind set 2: 59/90 clean on tag `voice-freeze-2`. Ordinary talk acted on: 0/60 both times.
+- `ruff check .` clean and `pytest` 416 passed on Windows 11, Python 3.11.
+- No new packages and no downloads. Microphone, speaker and `--live` were not run by the agent.

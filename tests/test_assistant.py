@@ -1,6 +1,8 @@
 import json
+import queue
 import sys
 import threading
+import time
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -308,3 +310,103 @@ def test_typed_session_from_the_command_line(
     out = capsys.readouterr().out
     assert "I would open Notepad" in out
     assert "Goodbye." in out
+
+
+class FakeKeys:
+    """Replaces the keyboard hook: plays a script of key events once started."""
+
+    script: tuple[str, ...] = ()
+
+    def __init__(self, _key: str, events: object, cancel: threading.Event) -> None:
+        self.events, self.cancel = events, cancel
+
+    def __enter__(self) -> None:
+        for event in self.script:
+            if event == "release":
+                time.sleep(0.04)  # Hold longer than one tick of the Windows clock.
+            self.events.put(event)
+
+    def __exit__(self, *_exc: object) -> None: ...
+
+
+class FakeMic:
+    def __init__(self, *_args: object) -> None: ...
+
+    def start(self) -> None: ...
+
+    def stop(self) -> np.ndarray:
+        return np.ones(16000, dtype=np.int16)
+
+
+def _loop_config() -> object:
+    audio = replace(CONFIG.audio, beep=False, min_duration_s=0.001)
+    return replace(CONFIG, audio=audio)
+
+
+def _scripted_stt(session: Session, lines: list[str]) -> None:
+    heard = iter(lines)
+    session._stt = SimpleNamespace(
+        transcribe=lambda _clip: TranscriptResult(next(heard), "fake", 1.0)
+    )
+
+
+def test_push_to_talk_loop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    world = World()
+    session, speaker, _shown = _session(world, "", tmp_path)
+    _scripted_stt(session, ["mute", "goodbye"])
+    monkeypatch.setattr(app, "MicSource", FakeMic)
+    monkeypatch.setattr(app, "HotkeyListener", FakeKeys)
+    monkeypatch.setattr(FakeKeys, "script", ("press", "release") * 2)
+    app.run_push_to_talk(session, _loop_config(), world.cancel)
+    assert world.acted == [("hotkey", ("media_volume_mute",))]
+    assert speaker.said == ["Goodbye."]
+
+
+def test_escape_after_speaking_drops_the_command(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    world = World()
+    session, _speaker, shown = _session(world, "mute", tmp_path)
+
+    class _EscAtOnce(FakeMic):
+        def stop(self) -> np.ndarray:
+            world.cancel.set()  # Esc lands just as the key is released.
+            world.clock.now += 61  # Lets the idle limit end the loop.
+            return super().stop()
+
+    monkeypatch.setattr(app, "MicSource", _EscAtOnce)
+    monkeypatch.setattr(app, "HotkeyListener", FakeKeys)
+    monkeypatch.setattr(FakeKeys, "script", ("press", "release"))
+    app.run_push_to_talk(session, _loop_config(), world.cancel)
+    assert world.acted == []
+    assert not any(line.startswith("You:") for line in shown)
+
+
+def test_hands_free_loop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    world = World()
+    session, speaker, shown = _session(world, "", tmp_path)
+    _scripted_stt(session, ["mute", "Ultron, mute", "Ultron, goodbye"])
+
+    class _Stream:
+        def __init__(self, _rate: int, size: int) -> None:
+            self.frames: queue.Queue[np.ndarray] = queue.Queue()
+            quiet, speech = _tone(1500, 0.001), _tone(1000, 0.1)
+            audio = np.concatenate([quiet, speech, quiet, speech, quiet, speech, quiet])
+            for start in range(0, len(audio) - size, size):
+                self.frames.put(audio[start : start + size])
+
+        def __enter__(self) -> "_Stream":  # noqa: PYI034 - test double
+            return self
+
+        def __exit__(self, *_exc: object) -> None: ...
+
+    monkeypatch.setattr(app, "MicStream", _Stream)
+    monkeypatch.setattr(app, "HotkeyListener", FakeKeys)
+    monkeypatch.setattr(FakeKeys, "script", ())
+    app.run_hands_free(session, CONFIG, world.cancel)
+    assert world.acted == [("hotkey", ("media_volume_mute",))]
+    assert [line for line in shown if line.startswith("You:")] == [
+        "You:    Ultron, mute",
+        "You:    Ultron, goodbye",
+    ]
+    assert speaker.said == ["Goodbye."]

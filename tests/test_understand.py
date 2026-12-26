@@ -36,6 +36,8 @@ def test_evaluation_phrases_as_text(ultron: Understander, phrase: dict) -> None:
         "don't open chrome and open notepad",
         "open notepad and don't type anything",
         "open chrome, never mind",
+        "take a screenshot, actually no, leave it",
+        "lock my computer, wait no",
         "stop",
     ],
 )
@@ -165,3 +167,13 @@ def test_say_duration() -> None:
 )
 def test_parse_answer(text: str, answer: bool | None) -> None:
     assert parse_answer(text) is answer
+
+
+def test_the_same_wish_said_twice_runs_once(ultron: Understander) -> None:
+    assert len(ultron.understand("It's too quiet. Turn the sound up.").actions) == 1
+    assert len(ultron.understand("new tab and new tab").actions) == 2
+
+
+@pytest.mark.parametrize("text", ["show me the money", "check my work", "get the dog running"])
+def test_loose_openings_need_a_known_name(ultron: Understander, text: str) -> None:
+    assert ultron.understand(text).status != "ok"

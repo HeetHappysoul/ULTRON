@@ -69,3 +69,32 @@
 ## 2026-12-25 | docs | MIT licence
 - **Choice:** Release the project's own code under MIT.
 - **Why:** Short, permissive and widely understood. Dependencies are installed separately by pip and not copied into the repo. `pynput` is LGPLv3, so its own terms still apply if it is ever bundled into a packaged app.
+
+## 2026-12-26 | T08 | Near matches run only when safe, and otherwise ask
+- **Choice:** After exact phrases fail, compare with known phrases (`difflib`). A close match runs only if it scores at least 0.84, clearly beats every other action, and is not risky. Risky or weaker matches (0.72 and up) become a yes/no question. Sentences with words like "delete" or "shut down" are never matched by closeness.
+- **Why:** During testing "delete everything" was close enough to "select everything" to run. Similar letters do not mean similar intent.
+- **Trade-off:** Some correct commands need a "yes" first.
+
+## 2026-12-26 | T08 | One refusal cancels the whole sentence
+- **Choice:** "Open Notepad and don't type anything" and "open Chrome, never mind" do nothing at all.
+- **Why:** Doing nothing is easy to fix by asking again. Doing half of a cancelled sentence is not.
+
+## 2026-12-26 | T08 | Closing a window always asks, and uses WM_CLOSE
+- **Choice:** Ask every time, refuse for the desktop and terminals, and post `WM_CLOSE` instead of pressing Alt+F4.
+- **Why:** Alt+F4 on the desktop opens the Windows shut-down box. `WM_CLOSE` is the same as clicking X, so apps can still offer to save.
+
+## 2026-12-26 | T08 | Windows' own voices for replies
+- **Choice:** SAPI through the already installed `pywin32`, on its own thread.
+- **Why:** Offline, no new dependency and no download. Pressing the talk key silences it, so Ultron does not hear itself.
+- **Trade-off:** It sounds more robotic than a neural voice.
+
+## 2026-12-26 | T08 | Separate cancel flags for recording and for actions
+- **Choice:** The recorder and the executor each have their own cancel event.
+- **Why:** With one shared flag, the recording thread cleared an Esc press that was meant to stop a running action.
+
+## 2026-12-26 | T08 | Hands-free: find speech by loudness, then check the text for "Ultron"
+- **Choice:** Cut the microphone stream into utterances, transcribe each one on this PC, and drop it unless it starts with "Ultron". Off by default.
+- **Why:** No extra wake-word model is needed. Dropped speech is not printed, logged or saved.
+- **Trade-off:** It uses more CPU than a small wake-word model, and it has only been tested with computer voices.
+- **Choice:** Give the speech model a list of expected names (`set_keyterms`).
+- **Why:** In a 40-sentence test, wake-ups in a quiet recording went from 18/20 to 20/20. On normal commands it made no clear difference.

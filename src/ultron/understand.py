@@ -23,8 +23,20 @@ _MAX_STEPS = 3
 # Each phrase is compared after dropping small words, so "turn volume down" also
 # covers "turn the volume down please".
 _PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
-    ({"action": "new_tab"}, ("new tab", "open new tab", "open another tab")),
-    ({"action": "close_tab"}, ("close tab", "close current tab")),
+    (
+        {"action": "new_tab"},
+        (
+            "new tab",
+            "open new tab",
+            "open another tab",
+            "give me new tab",
+            "another tab",
+        ),
+    ),
+    (
+        {"action": "close_tab"},
+        ("close tab", "close current tab", "get rid of tab", "shut tab"),
+    ),
     (
         {"action": "volume", "change": "up"},
         (
@@ -116,6 +128,7 @@ _PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
         (
             "previous song",
             "previous track",
+            "go back to previous track",
             "last song",
             "play previous song",
             "go back to previous song",
@@ -196,6 +209,8 @@ _PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
             "screenshot",
             "take screenshot",
             "capture screen",
+            "grab screenshot",
+            "get screenshot",
             "take screen shot",
             "take picture of screen",
         ),
@@ -290,6 +305,8 @@ _PHRASES: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
         (
             "repeat",
             "repeat that",
+            "say that once more",
+            "one more time",
             "say that again",
             "say it again",
             "what did you say",
@@ -359,12 +376,9 @@ _NEVER_GUESS = frozenset(
         "never",
     ]
 )
-_TAKEN_BACK = (
-    " never mind",
-    " nevermind",
-    " cancel that",
-    " forget it",
-    " dont do that",
+_TAKEN_BACK_RE = re.compile(
+    r" (?:never ?mind|cancel that|forget it|dont do that|leave it|scratch that|"
+    r"(?:actually|oh|wait) no)$| (?:actually|wait) no "
 )
 _OPEN_RE = re.compile(r"^(open up|open|launch|start|run|go to|visit) (.+)$")
 # Looser wordings count only when an exact known name follows: "I need the calculator"
@@ -372,12 +386,15 @@ _OPEN_RE = re.compile(r"^(open up|open|launch|start|run|go to|visit) (.+)$")
 _LOOSE_OPEN_RE = re.compile(
     r"^(?:fire up|pull up|bring up|boot up|load|load up|show me|show|get me|give me|"
     r"take me to|go on to|switch to|i need|i want|i want to open|i need to open|"
-    r"lets open|lets go to|head to) (.+)$"
+    r"lets open|lets go to|head to|check) (.+)$"
+)
+_AROUND_OPEN_RE = re.compile(
+    r"^(?:get (.+) (?:running|going|open|started)|(?:put|get) (.+) (?:on|up on) (?:the |my )?screen)$"
 )
 _REASON_RE = re.compile(r" (?:because|cause|so that|so i|i want|i need|i have) .+$")
 # Politeness and small talk around a command, removed before matching.
 _LEAD_RE = re.compile(
-    r"^(?:kindly|sorry|so|well|alright|just|hi|hello|quickly|bhai|yaar|"
+    r"^(?:kindly|sorry|oops|oh|so|well|alright|just|hi|hello|quickly|bhai|yaar|"
     r"i want you to|i need you to|i would like you to|id like you to|will you|"
     r"can you|could you|would you|please) "
 )
@@ -391,6 +408,7 @@ _NAME_TRIM_RE = re.compile(
 _JOIN_RE = re.compile(
     r"[\s,;.!?]+(?:and\s+then|and|then)\s+|[,;.!?]+\s+", re.IGNORECASE
 )
+_AND_RE = re.compile(r"\b(?:and|then)\b", re.IGNORECASE)
 _TIMER_RES = (
     re.compile(
         r"^(?:(?:set|start|create|make|put|give|get|run) )?(?:me )?(?:a |an |another |the )?"
@@ -409,7 +427,10 @@ _TIMER_START_RE = re.compile(
     r"^(?:(?:set|start|create|make|put) (?:me )?(?:a |an |another |the )?timer|remind me)\b"
 )
 _SEARCH_RES = (
-    (r"search\s+(?:for\s+)?(?P<q>.+?)\s+on\s+youtube", "search_youtube"),
+    (
+        r"(?:search|find|look)\s+(?:up\s+|for\s+|me\s+)?(?P<q>.+?)\s+on\s+youtube",
+        "search_youtube",
+    ),
     (
         r"search\s+(?:the\s+)?(?:web|internet|net|online|google)\s+for\s+(?P<q>.+)",
         "web_search",
@@ -545,7 +566,7 @@ class Understander:
             return Understanding("empty", rule="empty")
 
         result = self._exact(text, norm)
-        if result is None and norm.endswith(_TAKEN_BACK):
+        if result is None and _TAKEN_BACK_RE.search(norm):
             result = Understanding("refused", rule="taken back")
         if result is None:
             result = self._joined(text, close=False)
@@ -613,10 +634,10 @@ class Understander:
         match = _OPEN_RE.match(norm)
         wanted = match[2] if match else None
         if wanted is None:
-            loose = _LOOSE_OPEN_RE.match(norm)
+            loose = _LOOSE_OPEN_RE.match(norm) or _AROUND_OPEN_RE.match(norm)
             if not loose:
                 return None
-            wanted = loose[1]
+            wanted = next(group for group in loose.groups() if group)
         wanted = _REASON_RE.sub("", wanted)
         actions: list[Action] = []
         for name in wanted.split(" and "):
@@ -645,6 +666,8 @@ class Understander:
                 if part.status == "refused":
                     return part
             actions = left.actions + right.actions
+            if left.actions == right.actions and not _AND_RE.search(join[0]):
+                actions = left.actions  # "It's too quiet. Turn it up." is one wish.
             if len(actions) > _MAX_STEPS:
                 return Understanding("unknown", rule="too many steps")
             status = "ask" if "ask" in (left.status, right.status) else "ok"
@@ -668,22 +691,25 @@ class Understander:
             return None
         norm = _tidy(norm)
         phrase = _canon(norm)
-        opening = _OPEN_RE.match(norm)
+        opening = _OPEN_RE.match(norm) or _LOOSE_OPEN_RE.match(norm)
         if opening:
             # Compare names only. The shared word "open" would inflate every score.
-            named = self._best(_trim_name(opening[2]), self._names)
+            named = self._best(_trim_name(opening[opening.lastindex or 1]), self._names)
             if named is not None:
                 return named
-        return self._best(phrase, self._phrases) or self._at_the_end(phrase)
+        return self._best(phrase, self._phrases) or self._at_one_end(phrase)
 
-    def _at_the_end(self, phrase: str) -> Understanding | None:
-        """Catch "it's too loud, turn it down". Always asks: it could be just talk."""
+    def _at_one_end(self, phrase: str) -> Understanding | None:
+        """Catch "it's so noisy, turn it down" and "lock my computer, I'm leaving".
+
+        Always asks, because a sentence that contains a command may be just talk.
+        """
         words = phrase.split()
-        for start in range(1, len(words) - 1):
-            ending = " ".join(words[start:])
-            action = self._phrases.get(ending)
-            if action is not None:
-                return Understanding("ask", (action,), f"ends with: {ending}")
+        for size in range(len(words) - 1, 1, -1):
+            for part in (" ".join(words[-size:]), " ".join(words[:size])):
+                action = self._phrases.get(part)
+                if action is not None:
+                    return Understanding("ask", (action,), f"contains: {part}")
         return None
 
     @staticmethod

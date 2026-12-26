@@ -2,7 +2,7 @@
 
 A Windows 11 desktop assistant in Python that turns plain-English commands into safe, checked desktop actions. It is for people who want voice control of their PC without sending audio to a cloud service.
 
-**Status: in progress (T06).** On this branch you can type a command and see or run its plan, and record push-to-talk audio. Speech-to-text is not merged yet, so you can't control the PC by voice today.
+**Status: in progress (T08).** You can talk to it: hold a key, speak, and it acts and answers out loud. Everything has been tested with computer voices and fake hardware. The live test with a real microphone is still to do.
 
 [![CI](https://github.com/HeetHappysoul/ULTRON/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HeetHappysoul/ULTRON/actions/workflows/ci.yml)
 
@@ -10,26 +10,15 @@ A Windows 11 desktop assistant in Python that turns plain-English commands into 
 
 > **Demo not recorded yet.** A short screen recording will go here.
 
-This is real output from the dry-run command, which plans an action without touching the PC:
+This is real output from practice mode, where Ultron says what it would do and touches nothing. The left column is what was typed:
 
 ```text
-> python -m ultron.executor "search youtube for lofi & chill"
-{
-  "input": "search youtube for lofi & chill",
-  "matched_rule": "search youtube for <query>",
-  "action": {
-    "action": "search_youtube",
-    "query": "lofi & chill"
-  },
-  "status": "dry_run",
-  "plan": [
-    {
-      "step": "OpenUrl",
-      "url": "https://www.youtube.com/results?search_query=lofi+%26+chill"
-    }
-  ],
-  "detail": "dry run"
-}
+hey ultron, what time is it                    Ultron: It's 9:45 AM.
+open notepad and type hello world              Ultron: Practice mode. I would open Notepad and type: hello world.
+remind me to check the oven in twenty minutes  Ultron: I'll remind you to check the oven in 20 minutes.
+close this window                              Ultron: Should I close this window?
+no                                             Ultron: Okay, I won't.
+don't open chrome                              Ultron: Okay, I won't do anything.
 ```
 
 ## Why I built it
@@ -40,59 +29,68 @@ A program that presses keys for you can do real damage if it mishears a command 
 
 ```mermaid
 flowchart LR
-    T[Typed command] --> R[Rule router]
-    R --> A[Validated action]
-    A --> P[Step-by-step plan]
-    P --> D[Dry run: print the plan]
-    P --> G[Safety checks]
-    G --> W[Windows backend]
-    K[Push-to-talk key] --> M[Microphone] --> F[WAV file]
-    F -. "T07, not merged" .-> S[Moonshine speech-to-text]
-    S -.-> R
+    K[Hold a key and speak] --> S[Moonshine speech-to-text, on the CPU]
+    H["Hands-free: starts with 'Ultron'"] --> S
+    S --> U{Understand}
+    U -->|clear| P[Step-by-step plan]
+    U -->|risky or unsure| Q[Ask yes or no] --> P
+    U -->|no match or taken back| N[Do nothing]
+    P --> D[Practice mode: say the plan]
+    P --> G[Safety checks] --> W[Windows]
+    W --> V[Spoken reply]
 ```
 
 | File | Job |
 |---|---|
-| `src/ultron/router.py` | Matches text to a known command. Commands like "don't close the tab" do nothing |
-| `src/ultron/actions.py` | Allows six action types and rejects unknown fields, control characters and oversized input |
-| `src/ultron/executor.py` | Builds the plan, runs the safety checks and handles dry run, timeouts and cancelling |
-| `src/ultron/win_backend.py` | The only file that launches apps, sends keys or opens URLs |
-| `src/ultron/audio.py`, `hotkeys.py` | Push-to-talk recording |
-| `src/ultron/config.py` | Loads `config.toml` and rejects missing, unknown or wrong-type settings |
-| `src/ultron/telemetry.py` | Latency timing. Built and tested, but not connected to the commands yet |
+| `src/ultron/app.py` | The running assistant: talk key, hands-free and typed modes |
+| `src/ultron/assistant.py` | The conversation: questions, answers, timers and replies |
+| `src/ultron/understand.py` | Turns everyday wording into actions, and decides when to ask |
+| `src/ultron/router.py` | The original strict rules, checked before anything looser |
+| `src/ultron/actions.py` | The list of allowed actions. Rejects everything else |
+| `src/ultron/executor.py` | Builds the plan and runs the safety checks |
+| `src/ultron/win_backend.py` | The only file that launches apps, sends keys or closes windows |
+| `src/ultron/stt.py`, `speech.py` | Speech-to-text, and Windows' own voices for replies |
+| `src/ultron/wake.py` | Finds speech in a live microphone stream and checks for "Ultron" |
 
 ## Setup
 
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b main https://github.com/HeetHappysoul/ULTRON.git
+git clone -b task/T08-voice-assistant https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
 ```
 
-Check that it works:
+Start in practice mode. The first voice run downloads the speech model (about 138 MB). After that it works offline.
 
 ```powershell
-.venv\Scripts\python -m ruff check .
-.venv\Scripts\python -m pytest
-.venv\Scripts\python -m ultron.executor "open notepad"
+.venv\Scripts\python -m ultron --text        # type commands, no microphone
+.venv\Scripts\python -m ultron               # hold Right Ctrl and speak
 ```
 
-The last command is a dry run, so it only prints the plan.
-
-These two commands do touch your PC:
+When you trust it, let it act:
 
 ```powershell
-# Runs the action after a 5-second countdown. Ctrl+C during the countdown aborts it.
-.venv\Scripts\python -m ultron.executor --live "open notepad"
-
-# Records one clip while you hold Right Ctrl. Esc cancels.
-.venv\Scripts\python -m ultron.audio --record
+.venv\Scripts\python -m ultron --live
+.venv\Scripts\python -m ultron --live --hands-free   # say "Ultron, ..." instead of holding a key
 ```
 
-Commands it knows: open, launch or start Chrome, Brave, Notepad, Calculator, File Explorer or VS Code; `new tab`; `close tab`; `type <text>`; `search youtube for <query>`; `play <query> on youtube`.
+Esc stops the current action or speech. Ctrl+C quits. Add your own apps and websites in `config.toml`.
+
+### Things to say
+
+| | Examples |
+|---|---|
+| Apps and sites | "open Chrome and Notepad", "take me to YouTube" |
+| Search | "Google best pizza in Mumbai", "search YouTube for lofi music" |
+| Typing and editing | "type see you tomorrow", "undo that", "select all", "save" |
+| Sound and music | "turn it down", "mute", "next song", "pause the music" |
+| Windows and tabs | "minimize this window", "show the desktop", "new tab", "scroll down" |
+| Timers | "set a timer for five minutes", "how long is left?" |
+| Questions | "what time is it?", "how much battery is left?", "what can you do?" |
+| PC | "take a screenshot", "lock the computer" |
 
 ## Key decisions
 
@@ -100,35 +98,56 @@ The full list is in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 | Decision | Why | Trade-off |
 |---|---|---|
-| Fixed rules instead of an AI model for routing | The same words always give the same action | Only understands phrases it has rules for |
-| Check the browser by process name, not window title | A file called "Brave new world.txt" could fool a title check | New browsers must be added to `config.toml` |
-| Block typing into terminals | Typed text could run as a command | You can't dictate into a terminal |
-| Type in 16-character chunks | Long typing can be cancelled partway | Up to 16 characters may still appear |
-| Keyboard callbacks only add to a queue | Slow work in a Windows keyboard hook can drop key presses | Needs a separate worker thread |
-| Load Windows libraries only when needed | Tests also run on Linux in CI | Import problems show up later, at run time |
+| A near match runs only if it is safe | In testing, "delete everything" was close enough to "select everything" to run | Some correct commands need a "yes" first |
+| One "don't" cancels the whole sentence | Doing nothing is easy to fix. Doing half of a cancelled sentence is not | You may have to repeat yourself |
+| Fixed rules, not an AI model, choose the action | The same words always do the same thing | New wordings are often missed. See the results |
+| Block typing, pasting and closing in terminals | Typed text could run as a command | You can't dictate into a terminal |
+| Check the browser by process name, not title | A file called "Brave new world.txt" could fool a title check | New browsers must be added to `config.toml` |
+| Log timings, never words | Voice commands can be private | Harder to see what went wrong later |
 
 ## Test results
 
-Run on 25 December 2026 on Windows 11 with Python 3.11:
+Run on 26 December 2026 on Windows 11, Python 3.11, on the CPU of an i7-12650H laptop.
 
-- `pytest`: 216 passed
-- `ruff check .`: all checks passed
+**The voice test** turns written sentences into speech with the two Windows voices, then checks that Ultron ends up with exactly the right action. The noisy version adds hiss. **Computer voices are clearer than a real person in a real room, so treat these as upper limits.**
 
-CI runs the same checks on Windows and Ubuntu. The tests use fake keyboards, microphones and windows, so they show the logic is right, not that every real app behaves. There is no measured speech accuracy or speed result yet.
+The blind sentences were written by a separate AI agent that had not seen the code. Each set was run once on frozen code, then used for improvements:
+
+| Blind test | Clean: right | Clean: asked first | Noisy: right | Old T07 rules, clean | Acted on ordinary talk |
+|---|---|---|---|---|---|
+| 1 | 51 of 90 | 8 | 46 of 90 | 6 of 90 | 0 of 60 |
+| 2 (after improvements) | 59 of 90 | 6 | 50 of 90 | 4 of 90 | 0 of 60 |
+
+- Each set has 45 commands and 15 sentences that must do nothing, spoken by two voices.
+- "Right" means it acted correctly without asking. After blind test 1, I changed the scoring so that "four" equals "4" and a leading "the" is ignored. With the original scoring that first run was 47 clean and 42 noisy. The old rules were scored the original way in test 1.
+- The old rules knew far fewer commands, so that column mostly shows how much was missing.
+- After the last fixes the same sentences score 83 and 81 of 90 in clean audio. **Those are not blind results**, because the fixes were made with those sentences in view.
+- Hands-free: woke for 20 of 20 calls and 0 of 20 other sentences, at two noise levels. This set was used while fixing a bug, so it is not blind.
+- Speech-to-text usually takes 0.25 to 0.45 seconds.
+
+**Unit tests:** 416 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows.
+
+Run it yourself:
+
+```powershell
+.venv\Scripts\python -m pytest
+.venv\Scripts\python evaluation\voice_eval.py
+.venv\Scripts\python evaluation\wake_eval.py
+```
 
 ## What works and what doesn't
 
-**Works on this branch**
-- Typed commands, with dry run as the default and `--live` as an opt-in
-- Push-to-talk recording to a WAV file
-
-**In progress**
-- T07: offline speech-to-text with Moonshine, on the branch `task/T07-stt`. It is waiting for a live microphone test. Even there, spoken commands only produce a dry run.
+**Tested, but not yet with a real microphone or on live windows**
+- Talk key, hands-free and typed modes, with practice mode as the default
+- Spoken replies, yes/no questions, timers and two-step commands
 
 **Known limits**
-- Windows only for real actions
-- English phrases only, matched against a fixed list
-- YouTube commands open a website, so they need the internet
+- About a third of unseen wordings are not understood without help, even in clean audio
+- It mishears some names, such as "GitHub" and "Goa", more often in noise
+- English only. Hindi words mixed into a command usually break it
+- No conversation or general questions. It only does what is on its list
+- In hands-free mode, anyone in the room can give commands
+- Windows only for real actions. Searches and websites need the internet
 
 ## How I use AI on this project
 

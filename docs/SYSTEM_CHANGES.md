@@ -113,3 +113,20 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** low
 - **Result:** see `docs/PROGRESS.md` entry for 2026-12-25.
 - **Undo:** Delete the throwaway clone.
+
+## 2026-12-26 09:35 | T08 | Copy the speech model into this clone
+- **Why:** The voice tests need the real Moonshine model. It was already on this PC, so nothing was downloaded.
+- **Command:** `cp -r ../../Ultron/models/. models/`
+- **Touches:** `models\` in this clone only (gitignored, 138 MB). The old folder was only read.
+- **Risk:** low
+- **Result:** Copied. The model loads and transcribes with networking blocked.
+- **Undo:** Delete `models\` (only after `YES DELETE`).
+
+## 2026-12-26 09:40 | T08 | Assistant session: keyboard hook, microphone, simulated input
+- **Why:** `python -m ultron` listens for the talk key and records while it is held. `--hands-free` keeps the microphone open. `--live` sends keys, opens apps and closes windows.
+- **Command:** `.venv\Scripts\python -m ultron [--live] [--hands-free]`
+- **Touches:** Read-only keyboard hook, default microphone, default speaker, and with `--live` the desktop. Writes timings (never words) to `logs\latency.jsonl`.
+- **Kill switch:** Esc stops the current action or speech. Ctrl+C quits. The session ends by itself after `idle_timeout_min`.
+- **Risk:** med
+- **Result:** Not run by the agent with a microphone, speaker or `--live`. Human-only live test.
+- **Undo:** Ctrl+C. Delete `logs\` if not wanted.
