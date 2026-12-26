@@ -229,3 +229,10 @@
 
 ## 2026-12-26 | T16 | Wait for the page before using the address bar
 - **Why:** A new page first shows only "Address and search bar". Ultron typed a search there instead of in the page's search box, and reported success.
+
+## 2026-12-26 | T17 | "Switch to" shows the open window
+- **Choice:** Bring an app that is already open to the front. Start it only if it is not running.
+- **How:** Tap an unused key code, then ask Windows. Sharing input with the window in front was removed, because Windows refused it whenever a Store app such as Calculator was in front.
+
+## 2026-12-26 | T17 | "Search X in the search bar and enter" is one search
+- **Why:** In the live test the end was heard as "search by" and "and dull", and the whole sentence was searched. Searching presses Enter anyway, so the rest can be ignored.

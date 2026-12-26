@@ -37,7 +37,7 @@ def test_switching_to_an_app(said: str, status: str) -> None:
     )
 
 
-@pytest.mark.parametrize("said", ["go to the market", "switch to the other window", "come to me"])
+@pytest.mark.parametrize("said", ["go to the market", "switch to the other window", "take me to paint"])
 def test_other_uses_of_go_and_switch(said: str) -> None:
     assert "switch_app" not in [str(a.kind) for a in ULTRON.understand(said).actions]
 

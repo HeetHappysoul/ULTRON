@@ -132,3 +132,10 @@
 - That run found four faults that simulated tests had missed: capitals with Caps Lock on, the wrong box on a new page, a second search added to the first, and giving up too early on slow pages. All fixed and repeated.
 - Blind set 4, once on frozen code (tag `voice-freeze-4`): 88 of 100 understood in clean audio and 83 in noise.
 - `ruff check .` clean and `pytest` 615 passed.
+
+## 2026-12-26 | T17 — Switch to an open app
+- Created branch `task/T17-switch-to` from `task/T16-second-listen`.
+- Live, by the human, by voice: Paint opened in front, YouTube opened, and "search ..." ran on YouTube.
+- Fixed from that session: "switch back to Claude", "search ... in search bar and enter", and a false-start rule that dropped the first "search". "Claude" was added to `your_words`.
+- Live, by the agent: switched between two real apps 12 times out of 12, about 0.1 s each, with no second copy opened.
+- `ruff check .` clean and `pytest` 627 passed.

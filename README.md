@@ -61,7 +61,7 @@ flowchart LR
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b task/T16-second-listen https://github.com/HeetHappysoul/ULTRON.git
+git clone -b task/T17-switch-to https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
@@ -88,7 +88,7 @@ Esc stops the current action or speech. Ctrl+C quits. To use another talk key, c
 
 | | Examples |
 |---|---|
-| Apps and sites | "open Paint", "close Brave", "open Chrome and Notepad", "take me to YouTube" |
+| Apps and sites | "open Paint", "close Brave", "switch back to Paint", "open Chrome and Notepad", "take me to YouTube" |
 | Search | "Google best pizza in Mumbai", "search YouTube for lofi music". On YouTube, GitHub or Google, "search for ..." searches that site in the same tab |
 | Typing and editing | "type see you tomorrow", "type lofi music in the search box", "undo that", "select all", "save" |
 | Sound and music | "turn it down", "mute", "next song", "pause the music" |
@@ -146,7 +146,7 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - These scores were measured while the computer voices still ended with a natural pause. The test now cuts that off, as a talk key does. Blind set 3 keeps its clean score with the fix (62 right) and drops to 28 without it. The noisy practice set fell from 36 to 31 of 38 on this harder test.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 615 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser.
+**Unit tests:** 627 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser.
 
 Run it yourself:
 

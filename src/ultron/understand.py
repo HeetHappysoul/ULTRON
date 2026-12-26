@@ -426,7 +426,7 @@ _AROUND_OPEN_RE = re.compile(
     r"^(?:get (.+) (?:running|going|open|started)|(?:put|get) (.+) (?:on|up on) (?:the |my )?screen)$"
 )
 _SWITCH_RE = re.compile(
-    r"^(?:switch|go|come|get|take me) (?:back )?to (.+?)(?: windows?)?$"
+    r"^(?:switch (?:back )?to|(?:go|come|get|take me) back to) (.+?)(?: windows?)?$"
 )
 _CLOSE_RE = re.compile(
     r"^(?:close down|close|quit|exit|shut down|shut|end|kill) (?:all )?(.+?)(?: windows?)?$"
