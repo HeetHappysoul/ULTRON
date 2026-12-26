@@ -10,6 +10,7 @@ from ultron.config import (
     Config,
     ConfigError,
     ExecutorConfig,
+    STTConfig,
     TelemetryConfig,
     load_config,
 )
@@ -38,7 +39,15 @@ _VALID_AUDIO = (
     "beep = true\n\n"
 )
 
-_VALID_TAIL = _VALID_EXECUTOR + _VALID_APPS + _VALID_AUDIO
+_VALID_STT = (
+    "[stt]\n"
+    'engine = "moonshine"\n'
+    'language = "en"\n'
+    'model_arch = "small_streaming"\n'
+    'models_dir = "models"\n\n'
+)
+
+_VALID_TAIL = _VALID_EXECUTOR + _VALID_APPS + _VALID_AUDIO + _VALID_STT
 
 
 def _write_toml(tmp_path: Path, content: str) -> Path:
@@ -72,6 +81,12 @@ def test_load_valid_config_and_frozen(tmp_path: Path) -> None:
             min_duration_s=0.3,
             max_duration_s=15.0,
             beep=True,
+        ),
+        stt=STTConfig(
+            engine="moonshine",
+            language="en",
+            model_arch="small_streaming",
+            models_dir="models",
         ),
         apps={"chrome": AppEntry(target="chrome", window_title="Google Chrome")},
     )
@@ -116,6 +131,12 @@ def test_load_repo_root_config() -> None:
         min_duration_s=0.3,
         max_duration_s=15.0,
         beep=True,
+    )
+    assert cfg.stt == STTConfig(
+        engine="moonshine",
+        language="en",
+        model_arch="small_streaming",
+        models_dir="models",
     )
     assert set(cfg.apps) == {
         "chrome",
@@ -169,18 +190,27 @@ def test_unknown_section_raises_config_error(tmp_path: Path) -> None:
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
         'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\nextra = 1\n\n'
         + _VALID_APPS
-        + _VALID_AUDIO,
+        + _VALID_AUDIO
+        + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n'
         '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + '[apps]\nchrome = { target = "chrome", window_title = "Google Chrome", extra = "x" }\n\n'
-        + _VALID_AUDIO,
+        + _VALID_AUDIO
+        + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n'
         '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + _VALID_APPS
         + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\n'
-        'min_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = true\nextra = 1\n',
+        'min_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = true\nextra = 1\n\n'
+        + _VALID_STT,
+        '[app]\nlog_level = "INFO"\n\n'
+        '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + _VALID_APPS
+        + _VALID_AUDIO
+        + '[stt]\nengine = "moonshine"\nlanguage = "en"\nmodel_arch = "small_streaming"\nmodels_dir = "models"\nextra = 1\n',
     ],
 )
 def test_unknown_key_raises_config_error(tmp_path: Path, toml_body: str) -> None:
@@ -196,21 +226,35 @@ def test_unknown_key_raises_config_error(tmp_path: Path, toml_body: str) -> None
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\n\n' + _VALID_TAIL,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_APPS
-        + _VALID_AUDIO,
+        + _VALID_AUDIO
+        + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
-        + _VALID_AUDIO,
+        + _VALID_AUDIO
+        + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
-        + _VALID_APPS,
+        + _VALID_APPS
+        + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
-        '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n\n'
+        + _VALID_EXECUTOR
         + _VALID_APPS
         + _VALID_AUDIO,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n\n'
+        + _VALID_APPS
+        + _VALID_AUDIO
+        + _VALID_STT,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + '[apps]\nchrome = { target = "chrome" }\n\n'
-        + _VALID_AUDIO,
+        + _VALID_AUDIO
+        + _VALID_STT,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + _VALID_APPS
+        + _VALID_AUDIO
+        + '[stt]\nengine = "moonshine"\nlanguage = "en"\n',
     ],
 )
 def test_missing_section_or_key_raises_config_error(
@@ -232,48 +276,63 @@ def test_missing_section_or_key_raises_config_error(
         + _VALID_TAIL,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = "yes"\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 0\npoll_interval_ms = 50\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = true\npoll_interval_ms = 50\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 0\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = true\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_processes = "chrome.exe"\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS,
+        'browser_processes = "chrome.exe"\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_processes = [""]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS,
+        'browser_processes = [""]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = "cmd.exe"\n\n' + _VALID_APPS,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = "cmd.exe"\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + '[apps]\nchrome = "chrome"\n\n'
-        + _VALID_AUDIO,
+        + _VALID_AUDIO
+        + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + '[apps]\nchrome = { target = "", window_title = "Google Chrome" }\n\n'
-        + _VALID_AUDIO,
+        + _VALID_AUDIO
+        + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + _VALID_APPS
-        + '[audio]\nsample_rate = 0\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = true\n',
+        + '[audio]\nsample_rate = 0\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = true\n\n'
+        + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + _VALID_APPS
-        + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 5.0\nmax_duration_s = 1.0\nbeep = true\n',
+        + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 5.0\nmax_duration_s = 1.0\nbeep = true\n\n'
+        + _VALID_STT,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         + _VALID_EXECUTOR
         + _VALID_APPS
-        + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = "yes"\n',
+        + '[audio]\nsample_rate = 16000\nchannels = 1\nptt_key = "ctrl_r"\nmin_duration_s = 0.3\nmax_duration_s = 15.0\nbeep = "yes"\n\n'
+        + _VALID_STT,
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + _VALID_APPS
+        + _VALID_AUDIO
+        + '[stt]\nengine = 123\nlanguage = "en"\nmodel_arch = "small_streaming"\nmodels_dir = "models"\n',
+        '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
+        + _VALID_EXECUTOR
+        + _VALID_APPS
+        + _VALID_AUDIO
+        + '[stt]\nengine = "moonshine"\nlanguage = "en"\nmodel_arch = ""\nmodels_dir = "models"\n',
     ],
 )
 def test_wrong_type_or_bounds_raises_config_error(tmp_path: Path, toml_body: str) -> None:

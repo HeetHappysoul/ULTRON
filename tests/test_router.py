@@ -214,3 +214,15 @@ def test_cli_outputs_json(capsys: pytest.CaptureFixture[str]) -> None:
         "matched_rule": "open chrome",
         "action": {"action": "open_app", "app": "chrome"},
     }
+
+
+def test_cli_keyboard_interrupt_prints_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def raise_interrupt(self: RuleRouter, _text: str) -> RouteResult:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(RuleRouter, "route", raise_interrupt)
+    assert main(["open chrome"]) == 130
+    assert capsys.readouterr().out.strip() == "Stopped."

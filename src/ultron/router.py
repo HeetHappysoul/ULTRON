@@ -233,20 +233,26 @@ class RuleRouter:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for inspecting normalized text and routed Action JSON."""
-    parser = argparse.ArgumentParser(description="Route a text command with Ultron rules.")
-    parser.add_argument("text", help="Input command text to route.")
-    args = parser.parse_args(argv)
+    try:
+        parser = argparse.ArgumentParser(
+            description="Route a text command with Ultron rules."
+        )
+        parser.add_argument("text", help="Input command text to route.")
+        args = parser.parse_args(argv)
 
-    router = RuleRouter()
-    normalized = normalize(args.text)
-    result = router.route(args.text)
-    output = {
-        "normalized": normalized,
-        "matched_rule": result.matched_rule,
-        "action": result.action.to_dict() if result.action is not None else None,
-    }
-    print(json.dumps(output, indent=2))
-    return 0
+        router = RuleRouter()
+        normalized = normalize(args.text)
+        result = router.route(args.text)
+        output = {
+            "normalized": normalized,
+            "matched_rule": result.matched_rule,
+            "action": result.action.to_dict() if result.action is not None else None,
+        }
+        print(json.dumps(output, indent=2))
+        return 0
+    except KeyboardInterrupt:
+        print("Stopped.", flush=True)
+        return 130
 
 
 if __name__ == "__main__":

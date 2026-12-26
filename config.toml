@@ -27,3 +27,9 @@ ptt_key = "ctrl_r"
 min_duration_s = 0.3
 max_duration_s = 15.0
 beep = true
+
+[stt]
+engine = "moonshine"
+language = "en"
+model_arch = "small_streaming"
+models_dir = "models"

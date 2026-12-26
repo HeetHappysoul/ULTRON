@@ -82,6 +82,30 @@ Append-only log of machine-affecting commands (written before execution).
 - **Result:** Not run by agent; human-only live test (see Human live test checklist).
 - **Undo:** Press `Esc` or `Ctrl+C` (or wait for 30 s timeout); delete `recordings/test.wav` if present.
 
+## 2026-12-14 11:31 | T07 | Install moonshine-voice==0.1.6 into rebuilt .venv (run by human)
+- **Why:** Approved CPU STT dependency (`moonshine-voice`), run in user's own PowerShell; human rebuilt `.venv` from scratch (removing `faster-whisper` and its dependencies) and installed `moonshine-voice==0.1.6`.
+- **Command:** `.venv\Scripts\python -m pip install --no-input moonshine-voice==0.1.6`
+- **Touches:** `.venv\` packages only.
+- **Risk:** low
+- **Result:** run by human — `.venv` rebuilt cleanly and `moonshine-voice==0.1.6` installed (alongside pinned project deps; `faster-whisper` removed).
+- **Undo:** `.venv\Scripts\python -m pip uninstall -y moonshine-voice`
+
+## 2026-12-14 11:31 | T07 | Download Moonshine Small Streaming English model into models/ (run by human)
+- **Why:** Cache the English `small_streaming` model locally inside `models/` (`MOONSHINE_VOICE_CACHE`) for offline CPU transcription.
+- **Command:** `$env:MOONSHINE_VOICE_CACHE = "C:\Users\Heet Patel\Desktop\Ultron\models"; .venv\Scripts\python -m moonshine_voice.download --language en --model-arch 4`
+- **Touches:** `models\` directory inside `C:\Users\Heet Patel\Desktop\Ultron` (gitignored).
+- **Risk:** low
+- **Result:** run by human — 10 files (144,131,404 bytes / ~137.45 MiB) cached in `models\`.
+- **Undo:** Delete downloaded model directory inside `models\` (only after `YES DELETE` approval).
+
+## 2026-12-15 15:52 | T07 | Turn off Windows Smart App Control (run by human)
+- **Why:** Allow native `.ort`/DLL runtime loading in `.venv` for `moonshine-voice` on Windows.
+- **Command:** Windows Security setting changed by human.
+- **Touches:** Windows system security setting (outside repository).
+- **Risk:** med
+- **Result:** run by human — Smart App Control turned off.
+- **Undo:** Re-enable Smart App Control in Windows Security settings (note: Windows requires reset/clean install if permanently disabled).
+
 ## 2026-12-25 12:31 | docs | Test README setup in a throwaway clone
 - **Why:** Prove the README setup steps work from a clean clone.
 - **Command:** `py -3.11 -m venv .venv` then `.venv\Scripts\python -m pip install -e ".[dev]"`

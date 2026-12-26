@@ -60,6 +60,12 @@
 - **Choice:** Clear `cancel_event` at the start of `PushToTalk.press()` and configure `PTTWorker(..., ignore_idle_cancel=True)` in `--record`.
 - **Why:** Ensures `Esc` cancels only an active recording/command rather than permanently disabling subsequent push-to-talk presses, and ignores `Esc` when not recording in `--record`.
 
+## 2026-12-14 | T07 | Moonshine v2 Small Streaming on CPU instead of Whisper
+- **Choice:** Use `moonshine-voice` (`small_streaming`, English) on CPU with `MOONSHINE_VOICE_CACHE` pointing to the project's `models/` folder instead of Whisper / `faster-whisper`.
+- **Why:** Higher accuracy for short commands, much faster CPU inference, keeps GPU free for downstream local LLM work, and avoids CUDA/cuDNN dependencies.
+- **Choice:** Play the 880 Hz start beep synchronously (`thread.join()`) before starting `MicSource` in `PushToTalk.press()`, and add `KeyboardInterrupt` handling (`"Stopped."`, exit 130) across all CLIs.
+- **Why:** Prevents the start beep from leaking into recorded WAV clips and ensures clean `Ctrl+C` shutdown without tracebacks.
+
 ## 2026-12-25 | docs | MIT licence
 - **Choice:** Release the project's own code under MIT.
 - **Why:** Short, permissive and widely understood. Dependencies are installed separately by pip and not copied into the repo. `pynput` is LGPLv3, so its own terms still apply if it is ever bundled into a packaged app.

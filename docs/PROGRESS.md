@@ -52,6 +52,15 @@
 - Implemented non-suppressing `HotkeyListener` with key-repeat filtering and Esc cancel in `src/ultron/hotkeys.py`, plus unit tests in `tests/test_audio.py`, `tests/test_hotkeys.py`, and updated `tests/test_config.py`, `tests/test_router.py`, `tests/test_executor.py`, and `README.md` (`Status: T06`).
 - Addressed `CHANGES T06`: cleared `cancel_event` in `PushToTalk.press()`, decoupled `HotkeyListener` to enqueue `"press"`/`"release"`/`"cancel"` onto `queue.Queue`, added `PTTWorker` thread in `src/ultron/audio.py` (ignoring idle Esc in `--record`), and updated `tests/test_hotkeys.py` + `tests/test_audio.py`.
 
+## 2026-12-14 | T07 — Speech-to-text with Moonshine (CPU) (WIP before human install/download)
+- Created branch `task/T07-stt` from local `main` (`b9a7bb6`).
+- Implemented T06 extras: start beep plays before `MicSource.start()` in `src/ultron/audio.py`, `--record` prints `rms` and `clipped_pct`, and all CLIs (`router`, `executor`, `audio`, `stt`) catch `KeyboardInterrupt` cleanly (`"Stopped."`).
+- Added `[stt]` config (`engine`, `language`, `model_arch`, `models_dir`) in `config.toml` and `src/ultron/config.py`.
+- Implemented `STTEngine`, `TranscriptResult`, `STTError`, `MoonshineSTT`, and `--file` / `--listen` CLIs in `src/ultron/stt.py` plus fake-engine tests in `tests/test_stt.py` and updated `tests/test_config.py`, `tests/test_executor.py`, `tests/test_audio.py`, `tests/test_router.py`, and `README.md` (`Status: T07`).
+- Logged human-run `moonshine-voice` install and model download in `docs/SYSTEM_CHANGES.md` and recorded Moonshine vs Whisper choice in `docs/DECISIONS.md`.
+- Human rebuilt `.venv`, installed `moonshine-voice==0.1.6`, turned off Smart App Control, and downloaded the Small Streaming English model (`10` files, `144,131,404` bytes) into `models/`.
+- Verified `moonshine_voice==0.1.6` API (`ModelArch.SMALL_STREAMING`, `get_model_for_language`, `Transcriber`, `transcribe_without_streaming`), pinned `moonshine-voice==0.1.6` in `pyproject.toml`, updated `docs/SYSTEM_CHANGES.md`, ran `--file` on `recordings/test.wav` (`stt_ms=66.43`, `text=""`) and `beckett.wav` (`stt_ms=713.43`), and measured load/transcribe CPU & RAM.
+
 ## 2026-12-25 | docs — README and licence
 - Created branch `task/docs-readme-licence` from `main` (`b9a7bb6`). No code changed.
 - Rewrote `README.md` (what works, limits, setup, decisions, AI workflow) and added an MIT `LICENSE`.
