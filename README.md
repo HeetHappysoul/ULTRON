@@ -139,7 +139,7 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - "Right" means it acted correctly without asking. After blind test 1, I changed the scoring so that "four" equals "4" and a leading "the" is ignored. With the original scoring that first run was 47 clean and 42 noisy. The old rules were scored the original way in test 1.
 - The old rules knew far fewer commands, so that column mostly shows how much was missing.
 - After later fixes, sets 1, 2 and 3 score 83 of 90, 81 of 90 and 62 of 100 in clean audio, with 5, 6 and 29 more asked first. **Those are not blind results**, because the fixes were made with those sentences in view.
-- **Hands-free after other talk, own voice:** in the first live test the name was caught only about half the time. A test built from my recordings gave 15 of 100. After the fixes the same 100 cases give 92, and a harder version with faster, slower and longer talk gives 206 of 240. It woke 0 times in 221 sentences without the name, half of them real commands. All of this uses one recording of the name, so it is not a fair score yet.
+- **Hands-free after other talk, own voice:** in the first live test the name was caught only about half the time. A test built from my recordings gave 15 of 100. After the fixes the same 100 cases give 92, and a harder version with faster, slower and longer talk gives 206 of 240. It woke 0 times in 221 sentences without the name, half of them real commands. All of that uses one recording of the name, so I then recorded 10 new lines and scored them once, without changing any code: all 8 calls were caught and both lines not meant for Ultron were ignored. One of the 8 was read from the wrong line, and Ultron did what was said.
 - Hands-free with computer voices: woke for 20 of 20 calls and 0 of 20 other sentences, at two noise levels. This set was used while fixing a bug, so it is not blind.
 - **Opening and closing apps by name** (20 commands, two voices): all 40 understood in clean audio and 37 of 40 in noise. The 18 closing commands asked first, as designed. I wrote these sentences myself, so this is not a blind result.
 - **Typing into a named box** (16 commands, two voices): 30 of 32 right in clean audio and 24 of 32 in noise. Most misses are a misheard word in the text itself. I wrote these sentences too, and fixed two problems they showed, so this is not a blind result.
@@ -167,7 +167,7 @@ Run it yourself:
 - About one in five unseen wordings is still missed or misread, even in clean audio, and about a quarter need a "yes" first
 - It mishears some names, such as "GitHub" and "Goa", more often in noise
 - Real-voice results so far come from one speaker and 30 short lines
-- Hands-free mode was tuned with a single recording of the name "Ultron". It still needs a test with new recordings
+- The fair hands-free test is small: 10 lines from one speaker in one room
 - English only. Hindi words mixed into a command usually break it
 - No conversation or general questions. It only does what is on its list
 - In hands-free mode, anyone in the room can give commands

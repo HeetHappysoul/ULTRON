@@ -147,3 +147,4 @@
 - Result on the same 100 cases: 15 before, 92 after. Harder version: 206 of 240. No false wake-ups in 221 sentences, or in 89 seconds of other people's speech.
 - `python evaluation/record_my_voice.py --wake` records 10 new lines for a fair test.
 - `ruff check .` clean and `pytest` 647 passed.
+- Later the same day, 10 new recordings, scored once on unchanged code: 8 of 8 calls caught, 2 of 2 other lines ignored. Line 5 was read as line 6 by mistake, and Ultron did what was said. The human also tried hands-free live, and "Ultron, open Calculator" was caught.
