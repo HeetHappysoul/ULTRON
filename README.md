@@ -2,7 +2,7 @@
 
 A Windows 11 desktop assistant in Python that turns plain-English commands into safe, checked desktop actions. It is for people who want voice control of their PC without sending audio to a cloud service.
 
-**Status: in progress (T11).** You can talk to it: hold a key, speak, and it acts and answers out loud. Everything has been tested with computer voices and fake hardware. The live test with a real microphone is still to do.
+**Status: working prototype.** You can talk to it: hold a key, speak, and it acts and answers out loud. The scores below come from computer voices. Testing with a real microphone has started: some commands worked, but it still mishears some words (see [What works and what doesn't](#what-works-and-what-doesnt)).
 
 [![CI](https://github.com/HeetHappysoul/ULTRON/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HeetHappysoul/ULTRON/actions/workflows/ci.yml)
 
@@ -60,7 +60,7 @@ flowchart LR
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b task/T12-live-fixes https://github.com/HeetHappysoul/ULTRON.git
+git clone https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
@@ -151,9 +151,13 @@ Run it yourself:
 
 ## What works and what doesn't
 
-**Tested, but not yet with a real microphone or on live windows**
-- Talk key, hands-free and typed modes, with practice mode as the default
-- Spoken replies, yes/no questions, timers and two-step commands
+**First tests with a real microphone (26 December 2026, one Indian English speaker)**
+- Worked: "what time is it" and "open Notepad" in practice mode, and opening Calculator for real
+- Did not work: "open Paint" was misheard each time. "Close the calculator" was understood, but the spoken "yes" was misheard. Fixes are being tested on a separate branch
+
+**Tested only with computer voices and fake hardware so far**
+- Hands-free mode, timers and two-step commands
+- Typing into a named box, though finding and reading boxes was checked on real Windows ones
 
 **Known limits**
 - About one in five unseen wordings is still missed or misread, even in clean audio, and about a quarter need a "yes" first
