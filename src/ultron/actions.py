@@ -75,7 +75,11 @@ _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
         _ArgSpec("box", required=False, max_len=64),
     ),
     ActionType.SEARCH_YOUTUBE: (_ArgSpec("query", required=True, min_len=1, max_len=200),),
-    ActionType.WEB_SEARCH: (_ArgSpec("query", required=True, max_len=200),),
+    ActionType.WEB_SEARCH: (
+        _ArgSpec("query", required=True, max_len=200),
+        # "here": no place was named, so search the site that is open, if it has one.
+        _ArgSpec("scope", required=False, choices=("here",)),
+    ),
     ActionType.OPEN_SITE: (_ArgSpec("site", required=True),),
     ActionType.VOLUME: (
         _ArgSpec("change", required=True, choices=("up", "down", "mute")),

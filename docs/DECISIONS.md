@@ -201,3 +201,13 @@
 - **Why it was missed:** Computer voices end with a natural pause, so the voice test never showed the fault. The test now cuts it off.
 - **What stays:** The T13 changes are still useful for the words that are misheard, so they were kept.
 - **Not needed now:** A bigger speech model. No download was made.
+
+## 2026-12-26 | T15 | "Search for" uses the site in front
+- **Choice:** If the browser shows YouTube, GitHub or Google, "search for ..." searches there in the same tab. Naming a place ("Google ...", "search the web for ...") still opens Google.
+- **Why:** In the live test, "open YouTube" and then "search for lofi music" opened Google in a new tab.
+- **How:** Read the address bar, compare the exact site name, and type the search address. The address is not logged. If anything is unclear, open the search in a new tab as before.
+- **Trade-off:** Only three sites, because their search addresses are known for sure.
+
+## 2026-12-26 | T15 | Bring an opened app forward
+- **Choice:** If an app has opened behind other windows for half a second, bring it to the front. After two seconds, say that it is open but hidden.
+- **Why:** In the live test, Paint opened behind and Ultron waited five seconds before replying.

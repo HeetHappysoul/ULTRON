@@ -198,6 +198,10 @@ class BoxFinder:
                 return True
         return False if readable else None
 
+    def text(self, key: int) -> str:
+        """Text in a box, or '' if it cannot be read."""
+        return self._value(lambda: self._elements[key]) or ""
+
     def _value(self, get_element: Callable[[], Any]) -> str | None:
         """Text in a box, or None if it is hidden, unreadable or gone."""
         has_value = self._ids.IsValuePatternAvailableProperty

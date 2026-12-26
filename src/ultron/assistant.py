@@ -59,6 +59,7 @@ _FAILURES = {
     "box not ready": "I found the box, but couldn't put the cursor in it.",
     "window changed": "Another window came to the front, so I stopped typing.",
     "text not confirmed": "I typed it, but I can't see it in the box. Please check.",
+    "app is behind": "It's open, but behind another window.",
     "app is not open": "It isn't open.",
     "app is still open": (
         "I asked it to close, but it's still open. It may be waiting for you to save."
@@ -126,7 +127,8 @@ def describe(action: Action) -> str:
         case ActionType.SEARCH_YOUTUBE:
             return f"search YouTube for {args['query']}"
         case ActionType.WEB_SEARCH:
-            return f"search the web for {args['query']}"
+            place = "" if "scope" in args else "the web "
+            return f"search {place}for {args['query']}"
         case ActionType.TYPE_TEXT:
             return f"type: {args['text']}"
         case ActionType.TYPE_IN_BOX:

@@ -1,9 +1,9 @@
 # Handoff
 
-- **Current task:** T14 — pause after each recording
-- **Branch:** `task/T14-end-pause` (on top of T13, T12, T11, T10, T09 and T08; none is merged)
-- **Done:** T08 voice assistant, T09 apps by name, T10 typing into a named box, T11 meaning model. T12 to T14 live fixes. 579 tests pass.
-- **Exact next step:** Human runs the live test below, then `APPROVED T08`, `APPROVED T09`, `APPROVED T10`, `APPROVED T11` `APPROVED T12`, `APPROVED T13` and `APPROVED T14`.
+- **Current task:** T15 — search the open site, bring apps forward
+- **Branch:** `task/T15-search-here` (on top of T14, T13, T12, T11, T10, T09 and T08; none is merged)
+- **Done:** T08 voice assistant, T09 apps by name, T10 typing into a named box, T11 meaning model. T12 to T15 live fixes. 593 tests pass.
+- **Exact next step:** Human runs the live test below, then `APPROVED T08`, `APPROVED T09`, `APPROVED T10`, `APPROVED T11` `APPROVED T12`, `APPROVED T13`, `APPROVED T14` and `APPROVED T15`.
 - **Waiting on:** Live microphone, speaker and `--live` test by the human.
 - **Plan:** 1 apps by name (done), 2 type into a named box (done), 3 and 4 small offline model behind the fixed rules (done), 5 on-screen voice bar, 6 new blind test, demo and merge.
 - **Updated:** 2026-12-26 +05:30
@@ -11,7 +11,7 @@
 ## Needs hardware check
 1. `.venv\Scripts\python -m ultron`: hold F8, wait for the beep, say "what time is it", let go. It should answer aloud. (Passed on 26 Dec with the old key.)
 2. Press the key while it is talking. It should go quiet at once.
-3. `.venv\Scripts\python -m ultron --live`: "open Paint", then "close Paint" and "yes".
+3. `.venv\Scripts\python -m ultron --live`: "open Paint", then "close Paint" and "yes". (Passed on 26 Dec. Paint opened behind other windows, fixed in T15.)
 4. Type something in a new Notepad file, then "close Notepad" and "yes". Notepad should not lose the text.
 5. "Open Notepad and type hello world", "turn the volume down", "take a screenshot".
 6. In Brave on youtube.com: "type lofi music in the search box". Then the same with "and press enter". Then "type github.com in the address bar".

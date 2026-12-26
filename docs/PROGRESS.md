@@ -118,3 +118,9 @@
 - The human recorded 30 lines. Today's model understood 19, and 29 with silence added at the end. The microphone was ready in about 0.06 s, down from about 0.5 s.
 - `evaluation/voice_eval.py` now ends clips the way a talk key does.
 - `ruff check .` clean and `pytest` 579 passed.
+
+## 2026-12-26 | T15 — Search here, and apps that open behind
+- Created branch `task/T15-search-here` from `task/T14-end-pause`.
+- Live, by the human (check 3 passed): opened and closed Paint and Calculator, answered "yes" by voice, opened Brave and YouTube. The microphone was ready in about 0.05 s.
+- Fixed two flaws from that session: search ignored the open site, and Paint opened behind other windows.
+- `ruff check .` clean and `pytest` 593 passed. Neither fix has been tried live yet.

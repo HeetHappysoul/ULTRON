@@ -25,9 +25,9 @@ from ultron.executor import (
     Executor,
     Hotkey,
     Launch,
-    OpenUrl,
     RequireAnyWindow,
     RequireBrowser,
+    SearchHere,
     TypeText,
     WaitForeground,
     main,
@@ -122,7 +122,7 @@ def test_plan_for_every_action() -> None:
     assert plan(
         parse_action({"action": "search_youtube", "query": "lofi & chill"}), cfg
     ) == [
-        OpenUrl("https://www.youtube.com/results?search_query=lofi+%26+chill"),
+        SearchHere("lofi & chill", "youtube.com", "https://www.youtube.com/results?search_query=lofi+%26+chill"),
     ]
     assert plan(parse_action({"action": "none"}), cfg) == []
 

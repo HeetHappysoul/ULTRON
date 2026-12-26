@@ -509,7 +509,7 @@ _SEARCH_RES = (
     ),
     (
         r"search\s+(?:online\s+)?for\s+(?P<q>.+?)(?:\s+on\s+google|\s+online)?",
-        "web_search",
+        "search_here",
     ),
     (r"google\s+(?!(?:chrome|mail)\b)(?:for\s+)?(?P<q>.+)", "web_search"),
     (r"look\s+up\s+(?P<q>.+)", "web_search"),
@@ -787,7 +787,13 @@ class Understander:
             for pattern, kind in _SEARCH_PATTERNS:
                 match = pattern.match(candidate)
                 if match:
-                    action = safe_parse({"action": kind, "query": match["q"]})
+                    payload = {"action": kind, "query": match["q"]}
+                    said_where = re.search(r"\bon google$|\bonline\b", candidate, re.IGNORECASE)
+                    if kind == "search_here":
+                        payload["action"] = "web_search"
+                        if not said_where:
+                            payload["scope"] = "here"
+                    action = safe_parse(payload)
                     return self._from_router(action, f"{kind} <query>")
         return None
 

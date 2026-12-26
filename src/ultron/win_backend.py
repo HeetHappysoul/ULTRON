@@ -126,6 +126,33 @@ class WindowsBackend:
         """Handle of the window in focus, or 0."""
         return int(self._win32gui.GetForegroundWindow() or 0)
 
+    def bring_to_front(self, handle: int) -> None:
+        """Bring a window forward. Windows refuses this from a program in the background,
+        unless it shares its input with the window that is in front now."""
+        gui, process = self._win32gui, self._win32process
+        if gui.IsIconic(handle):
+            gui.ShowWindow(handle, self._win32con.SW_RESTORE)
+        mine = self._win32api.GetCurrentThreadId()
+        front, _pid = process.GetWindowThreadProcessId(gui.GetForegroundWindow())
+        attached = False
+        try:
+            if front and front != mine:
+                process.AttachThreadInput(mine, front, True)
+                attached = True
+            gui.SetForegroundWindow(handle)
+        except Exception as exc:  # noqa: BLE001 - the caller checks whether it worked
+            print(f"Could not bring the window forward: {exc}", file=sys.stderr)
+        finally:
+            if attached:
+                process.AttachThreadInput(mine, front, False)
+
+    def page_address(self) -> str:
+        """Address shown in the browser in focus, or ''."""
+        for box in self.text_boxes():
+            if box.is_address:
+                return self._finder().text(box.key)
+        return ""
+
     def text_boxes(self) -> list[TextBox]:
         """Text boxes in the window in focus. No other window is searched."""
         window = self.foreground_window()

@@ -20,9 +20,13 @@ class FakeBackend:
         boxes: Sequence[TextBox] = (),
         lose_text: bool = False,
         window_ids: Sequence[int] = (1,),
+        address: str = "",
+        opens_behind: bool = False,
     ) -> None:
         self.windows = list(windows)
         self._stubborn = stubborn
+        self._address = address
+        self._behind = opens_behind
         self.boxes = list(boxes)
         self._cursor = next((box.key for box in boxes if box.focused), None)
         self._typed: dict[int | None, str] = {}
@@ -70,7 +74,14 @@ class FakeBackend:
         return [window for window in self.windows if owns_window(app, window)]
 
     def app_in_front(self, app: InstalledApp) -> bool:
-        return bool(self.windows) and owns_window(app, self.windows[0])
+        return not self._behind and bool(self.windows) and owns_window(app, self.windows[0])
+
+    def bring_to_front(self, handle: int) -> None:
+        self._record("bring_to_front", handle)
+        self._behind = False
+
+    def page_address(self) -> str:
+        return self._address
 
     def foreground_window(self) -> int:
         return self._window_ids.pop(0) if len(self._window_ids) > 1 else self._window_ids[0]

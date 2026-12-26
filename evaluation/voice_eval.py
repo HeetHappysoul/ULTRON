@@ -88,7 +88,11 @@ def simplify(actions: list[dict]) -> list[dict]:
             words = words[1:]
         return " ".join(NUMBERS.get(word, word) for word in words)
 
-    return [{key: _plain(value) for key, value in action.items()} for action in actions]
+    # "scope" only says where a search opens, which these sentences do not test.
+    return [
+        {key: _plain(value) for key, value in action.items() if key != "scope"}
+        for action in actions
+    ]
 
 
 def old_router(ref: str):

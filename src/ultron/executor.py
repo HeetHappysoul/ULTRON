@@ -111,6 +111,15 @@ class TypeInBox:
 
 
 @dataclass(frozen=True)
+class SearchHere:
+    """Search the site in the browser tab in front, or use the given address."""
+
+    query: str
+    site: str  # Only this site counts. Empty means any known site.
+    otherwise: str
+
+
+@dataclass(frozen=True)
 class LockPC:
     """Show the Windows lock screen."""
 
@@ -130,6 +139,7 @@ Step = (
     | WaitForApp
     | CloseApp
     | TypeInBox
+    | SearchHere
 )
 
 _VOLUME_TAPS = 5  # Windows moves the volume 2% per tap, so this is 10%.
@@ -154,6 +164,14 @@ _FOCUS_WAIT_S = 1.0
 _MAX_BOX_NAME = 40
 _DESKTOP_TITLE = "program manager"
 _NO_APPS = AppCatalog()
+_BEHIND_WAIT_S = 2.0  # An app that is open but hidden gets this long to come forward.
+_NUDGE_AFTER_S = 0.5
+# Where each site keeps its search page. Only sites whose address is known for sure.
+_SITE_SEARCH = {
+    "youtube.com": "www.youtube.com/results?search_query=",
+    "github.com": "github.com/search?q=",
+    "google.com": "www.google.com/search?q=",
+}
 
 
 def resolve_app(name: str, config: Config, catalog: AppCatalog) -> InstalledApp | None:
@@ -205,13 +223,15 @@ def plan(
 
     if action.kind is ActionType.SEARCH_YOUTUBE:
         encoded_query = urllib.parse.quote_plus(action.args["query"])
-        return [
-            OpenUrl(f"https://www.youtube.com/results?search_query={encoded_query}")
-        ]
+        url = f"https://www.youtube.com/results?search_query={encoded_query}"
+        return [SearchHere(action.args["query"], "youtube.com", url)]
 
     if action.kind is ActionType.WEB_SEARCH:
         encoded_query = urllib.parse.quote_plus(action.args["query"])
-        return [OpenUrl(f"https://www.google.com/search?q={encoded_query}")]
+        url = f"https://www.google.com/search?q={encoded_query}"
+        if action.args.get("scope") == "here":
+            return [SearchHere(action.args["query"], "", url)]
+        return [OpenUrl(url)]
 
     if action.kind is ActionType.OPEN_SITE:
         site = action.args["site"]
@@ -276,7 +296,11 @@ class OSBackend(Protocol):
 
     def close_window(self, handle: int) -> None: ...
 
+    def bring_to_front(self, handle: int) -> None: ...
+
     def foreground_window(self) -> int: ...
+
+    def page_address(self) -> str: ...
 
     def text_boxes(self) -> list[TextBox]: ...
 
@@ -350,6 +374,64 @@ class Executor:
     def _wait_foreground(self, expected_title: str) -> str | None:
         needle = expected_title.lower()
         return self._poll(lambda: needle in self._backend.foreground_title().lower())
+
+    def _wait_for_app(self, app: InstalledApp) -> tuple[str, str] | None:
+        """Wait for an app, and bring it forward if Windows opened it behind others."""
+        seen_at: list[float] = []
+        nudges = 0
+
+        def _ready() -> bool:
+            nonlocal nudges
+            if self._backend.app_in_front(app):
+                return True
+            windows = self._backend.app_windows(app)
+            if not windows:
+                return False
+            if not seen_at:
+                seen_at.append(self._clock())
+            hidden_for = self._clock() - seen_at[0]
+            if hidden_for >= _BEHIND_WAIT_S:
+                return True
+            if hidden_for >= _NUDGE_AFTER_S * (nudges + 1):
+                nudges += 1
+                self._backend.bring_to_front(windows[0].handle)
+            return False
+
+        outcome = self._poll(_ready)
+        if outcome is not None:
+            return ("cancelled" if outcome == "cancelled" else "failed", outcome)
+        return None if self._backend.app_in_front(app) else ("failed", "app is behind")
+
+    def _site_in_front(self) -> str:
+        """The known site shown in the browser, such as "youtube.com", or ''."""
+        proc = self._backend.foreground_process().strip().lower()
+        if proc not in {p.lower() for p in self._config.executor.browser_processes}:
+            return ""
+        address = self._backend.page_address().strip()
+        if not address:
+            return ""
+        full = address if "://" in address else f"https://{address}"
+        try:
+            host = urllib.parse.urlsplit(full).hostname or ""
+        except ValueError:
+            return ""
+        host = host.removeprefix("www.").removeprefix("m.")
+        return host if host in _SITE_SEARCH else ""
+
+    def _search_here(self, step: SearchHere) -> tuple[str, str] | None:
+        site = self._site_in_front()
+        if site and step.site in ("", site):
+            target = _SITE_SEARCH[site] + urllib.parse.quote_plus(step.query)
+            failure = self._type_in_box(TypeInBox("address", target))
+            if failure is None:
+                # The browser may have added an older address after the typed one.
+                self._backend.hotkey("delete")
+                self._backend.hotkey("enter")
+                return None
+            if failure[1] not in ("no such box", "box not ready"):
+                return failure
+        self._backend.open_url(step.otherwise)
+        return None
 
     def _type_in_box(self, step: TypeInBox) -> tuple[str, str] | None:
         fits: list[TextBox] = []
@@ -443,11 +525,9 @@ class Executor:
             self._backend.launch_installed(step.app)
             return None
         if isinstance(step, WaitForApp):
-            app = step.app
-            outcome = self._poll(lambda: self._backend.app_in_front(app))
-            if outcome is None:
-                return None
-            return ("cancelled" if outcome == "cancelled" else "failed", outcome)
+            return self._wait_for_app(step.app)
+        if isinstance(step, SearchHere):
+            return self._search_here(step)
         if isinstance(step, CloseApp):
             return self._close_app(step.app)
         if isinstance(step, TypeInBox):
@@ -590,6 +670,12 @@ class _DryRunOnlyBackend:
 
     def close_window(self, handle: int) -> None:
         raise AssertionError("dry-run CLI must never call close_window")
+
+    def bring_to_front(self, handle: int) -> None:
+        raise AssertionError("dry-run CLI must never call bring_to_front")
+
+    def page_address(self) -> str:
+        raise AssertionError("dry-run CLI must never call page_address")
 
     def foreground_window(self) -> int:
         raise AssertionError("dry-run CLI must never call foreground_window")
