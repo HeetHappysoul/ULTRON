@@ -30,6 +30,9 @@ _POLL_SLEEP_S = 0.02
 # without one: "open Paint" became "Open page". On 30 real recordings, adding silence took
 # the score from 19 to 29. 0.3 and 0.6 seconds worked equally well.
 _END_PAUSE = _TARGET_SAMPLE_RATE * 4 // 10
+# How hard the second listen leans towards the expected words. On real failures 4 fixed 11
+# of 19 with no wrong action. At 6 the model began to invent words.
+_SECOND_LISTEN_BOOST = 4
 _STRAY_YOU_RE = re.compile(r"^you\s+(?=[A-Z][a-z])")
 
 
@@ -52,6 +55,8 @@ class STTEngine(Protocol):
     def load(self) -> None: ...
 
     def transcribe(self, audio: NDArray[np.int16]) -> TranscriptResult: ...
+
+    def listen_again(self, audio: NDArray[np.int16]) -> TranscriptResult: ...
 
 
 def int16_to_float32(audio: NDArray[np.int16]) -> NDArray[np.float32]:
@@ -97,7 +102,9 @@ def load_wav_int16(path: Path) -> tuple[NDArray[np.int16], int]:
     return np.frombuffer(frames, dtype=np.int16).copy(), sample_rate
 
 
-def _create_moonshine_transcriber(stt_cfg: STTConfig, _models_dir: Path) -> Any:
+def _create_moonshine_transcriber(
+    stt_cfg: STTConfig, _models_dir: Path, boost: int | None = None
+) -> Any:
     from moonshine_voice import ModelArch, Transcriber, get_model_for_language
 
     arch_key = stt_cfg.model_arch.strip().upper()
@@ -107,7 +114,8 @@ def _create_moonshine_transcriber(stt_cfg: STTConfig, _models_dir: Path) -> Any:
         raise STTError(f"Unsupported Moonshine model_arch: {stt_cfg.model_arch!r}") from exc
 
     model_path, resolved_arch = get_model_for_language(stt_cfg.language, arch)
-    return Transcriber(model_path=model_path, model_arch=resolved_arch)
+    options = None if boost is None else {"keyterm_boost": boost}
+    return Transcriber(model_path=model_path, model_arch=resolved_arch, options=options)
 
 
 class MoonshineSTT:
@@ -117,9 +125,12 @@ class MoonshineSTT:
         self,
         config: STTConfig | Config,
         models_root: Path | None = None,
-        transcriber_factory: Callable[[STTConfig, Path], Any] | None = None,
+        transcriber_factory: Callable[..., Any] | None = None,
         key_terms: Sequence[str] = (),
+        second_terms: Sequence[str] = (),
     ) -> None:
+        self._second_terms = tuple(second_terms)
+        self._second: Any = None
         self._config = config.stt if isinstance(config, Config) else config
         self._models_root = models_root
         self._factory = transcriber_factory or _create_moonshine_transcriber
@@ -148,6 +159,8 @@ class MoonshineSTT:
                     transcriber.set_keyterms(list(self._key_terms))
                 except Exception as exc:  # noqa: BLE001 - hints are optional
                     print(f"Word hints are off: {exc}", file=sys.stderr)
+            if self._second_terms:
+                self._second = self._load_second(models_dir)
             silence = np.zeros(_WARMUP_SAMPLES, dtype=np.float32)
             transcriber.transcribe_without_streaming(silence, _TARGET_SAMPLE_RATE)
         except STTError:
@@ -157,9 +170,30 @@ class MoonshineSTT:
 
         self._transcriber = transcriber
 
+    def _load_second(self, models_dir: Path) -> Any:
+        try:
+            second = self._factory(self._config, models_dir, _SECOND_LISTEN_BOOST)
+            second.set_keyterms(list(self._second_terms))
+        except Exception as exc:  # noqa: BLE001 - the first listen works without it
+            print(f"Second listen is off: {exc}", file=sys.stderr)
+            return None
+        return second
+
+    def listen_again(self, audio: NDArray[np.int16]) -> TranscriptResult:
+        """Transcribe again, expecting command words. Only for clips that made no sense.
+
+        Always expecting these words made ordinary sentences worse.
+        """
+        return self._transcribe_with(self._second or self._transcriber, audio)
+
     def transcribe(self, audio: NDArray[np.int16]) -> TranscriptResult:
         """Transcribe a full int16 mono 16 kHz clip (non-streaming)."""
-        if self._transcriber is None:
+        return self._transcribe_with(self._transcriber, audio)
+
+    def _transcribe_with(
+        self, transcriber: Any, audio: NDArray[np.int16]
+    ) -> TranscriptResult:
+        if transcriber is None:
             raise STTError("STT engine is not loaded; call load() first")
 
         arr = np.asarray(audio, dtype=np.int16).reshape(-1)
@@ -168,7 +202,7 @@ class MoonshineSTT:
 
         samples = int16_to_float32(np.concatenate([arr, np.zeros(_END_PAUSE, np.int16)]))
         start_ns = time.perf_counter_ns()
-        transcript = self._transcriber.transcribe_without_streaming(
+        transcript = transcriber.transcribe_without_streaming(
             samples, _TARGET_SAMPLE_RATE
         )
         elapsed_ns = time.perf_counter_ns() - start_ns

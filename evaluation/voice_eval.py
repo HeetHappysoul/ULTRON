@@ -18,8 +18,12 @@ import types
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from statistics import median
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from ultron.stt import MoonshineSTT
 
 ROOT = Path(__file__).resolve().parent.parent
 VOICES = ("David", "Zira")
@@ -78,6 +82,18 @@ def cut_end(clip: np.ndarray) -> np.ndarray:
     return clip[: (loud[-1] + 1) * size]
 
 
+def hear(stt: "MoonshineSTT", clip: np.ndarray, makes_sense) -> tuple[str, float, bool]:
+    """Listen like the app does: a second time only if the first made no sense."""
+    first = stt.transcribe(clip)
+    if makes_sense(first.text):
+        return first.text, first.stt_ms, False
+    second = stt.listen_again(clip)
+    total = first.stt_ms + second.stt_ms
+    if second.text != first.text and makes_sense(second.text):
+        return second.text, total, True
+    return first.text, total, False
+
+
 def simplify(actions: list[dict]) -> list[dict]:
     """Ignore what cannot be heard: case, punctuation, "four" or "4", a leading "the"."""
     keep = str.maketrans("", "", ".,!?'’\"-")
@@ -110,15 +126,15 @@ def run_voice(job: tuple[str, bool, list[dict], str | None, bool, bool]) -> list
     voice, noisy, phrases, ref, hints, use_meaning = job
     from ultron.app import load_meaning
     from ultron.apps import load_catalog
-    from ultron.assistant import key_terms
+    from ultron.assistant import _NOT_UNDERSTOOD, key_terms, second_terms
     from ultron.config import load_config
     from ultron.stt import MoonshineSTT
-    from ultron.understand import Understander
+    from ultron.understand import Understander, is_risky
 
     config = load_config(ROOT / "config.toml")
     catalog = load_catalog()
     terms = key_terms(config) if hints else ()
-    stt = MoonshineSTT(config.stt, models_root=ROOT, key_terms=terms)
+    stt = MoonshineSTT(config.stt, models_root=ROOT, key_terms=terms, second_terms=second_terms(config))
     stt.load()
     understander = Understander.from_config(
         config, catalog, load_meaning(config) if use_meaning else None
@@ -129,24 +145,27 @@ def run_voice(job: tuple[str, bool, list[dict], str | None, bool, bool]) -> list
         clip = cut_end(synthesize(phrase["say"], voice))
         if noisy:
             clip = add_noise(clip, index)
-        heard = stt.transcribe(clip)
-        meant = understander.understand(heard.text)
+        heard, took_ms, again = hear(
+            stt, clip, lambda t: understander.understand(t).status not in _NOT_UNDERSTOOD
+        )
+        meant = understander.understand(heard)
+        asks = meant.status == "ask" or (again and any(map(is_risky, meant.actions)))
         actions = [action.to_dict() for action in meant.actions]
         want = simplify(phrase["expect"])
         right = simplify(actions) == want
-        if meant.status == "ok":
+        if meant.status == "ok" and not asks:
             result = "right" if right else "wrong"
-        elif meant.status == "ask":
+        elif asks:
             result = "asked" if right else "asked_wrong"
         else:
             result = "missed" if want else "right"
         row = {
             "set": phrase["set"], "voice": voice, "noisy": noisy, "say": phrase["say"],
-            "heard": heard.text, "stt_ms": heard.stt_ms, "command": bool(want),
+            "heard": heard, "stt_ms": took_ms, "command": bool(want),
             "result": result, "status": meant.status, "got": actions,
         }
         if old:
-            routed = old.route(heard.text).action
+            routed = old.route(heard).action
             got = [] if routed is None or routed.kind == "none" else [routed.to_dict()]
             row["old_right"] = simplify(got) == want
         rows.append(row)

@@ -206,3 +206,21 @@ def test_only_a_name_asks_to_open_it(ultron: Understander) -> None:
 def test_write_down_types_the_words(ultron: Understander) -> None:
     action = ultron.understand("Write down thank you for your patience.").actions[0]
     assert action.to_dict() == {"action": "type_text", "text": "thank you for your patience"}
+
+
+@pytest.mark.parametrize(
+    ("said", "action"),
+    [
+        ("Search lofi music.", {"action": "web_search", "query": "lofi music", "scope": "here"}),
+        ("Search music,", {"action": "web_search", "query": "music", "scope": "here"}),
+        ("search youtube lofi music", {"action": "search_youtube", "query": "lofi music"}),
+        ("search google lofi music", {"action": "web_search", "query": "lofi music"}),
+    ],
+)
+def test_search_without_for(ultron: Understander, said: str, action: dict[str, str]) -> None:
+    assert [a.to_dict() for a in ultron.understand(said).actions] == [action]
+
+
+def test_search_box_wording_is_not_a_search(ultron: Understander) -> None:
+    said = ultron.understand("in the search box type lofi").actions[0]
+    assert str(said.kind) == "type_in_box"

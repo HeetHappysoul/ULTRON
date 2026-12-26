@@ -214,9 +214,15 @@ def test_segmenter_learns_a_constant_fan() -> None:
     assert len(_segments(_tone(60000, 0.03))) <= 1
 
 
-def _session(world: World, heard: str, tmp_path: Path) -> tuple[Session, FakeSpeaker, list[str]]:
+def _session(
+    world: World, heard: str, tmp_path: Path, again: str | None = None
+) -> tuple[Session, FakeSpeaker, list[str]]:
     speaker, shown = FakeSpeaker(), []
-    stt = SimpleNamespace(transcribe=lambda _clip: TranscriptResult(heard, "fake", 1.0))
+    again = again if again is not None else heard
+    stt = SimpleNamespace(
+        transcribe=lambda _clip: TranscriptResult(heard, "fake", 1.0),
+        listen_again=lambda _clip: TranscriptResult(again, "fake", 1.0),
+    )
     session = Session(
         world.assistant,
         speaker,
@@ -355,7 +361,8 @@ def _loop_config() -> object:
 def _scripted_stt(session: Session, lines: list[str]) -> None:
     heard = iter(lines)
     session._stt = SimpleNamespace(
-        transcribe=lambda _clip: TranscriptResult(next(heard), "fake", 1.0)
+        transcribe=lambda _clip: TranscriptResult(next(heard), "fake", 1.0),
+        listen_again=lambda _clip: TranscriptResult("", "fake", 1.0),
     )
 
 
@@ -467,3 +474,43 @@ def test_the_question_is_repeated_only_twice() -> None:
     assert last.status == "unknown"
     world.assistant.handle("yes")
     assert world.acted == []
+
+
+def _speak(world: World, tmp_path: Path, first: str, second: str, *, ambient: bool = False
+           ) -> tuple[str | None, list[str]]:
+    session, _speaker, shown = _session(world, first, tmp_path, again=second)
+    reply = session.on_clip(np.ones(16000, dtype=np.int16), ambient=ambient)
+    return (reply.status if reply else None), shown
+
+
+def test_second_listen_rescues_a_command(tmp_path: Path) -> None:
+    status, shown = _speak(World(), tmp_path, "Smoot!", "Mute")
+    assert status == "done"
+    assert shown[0] == "You:    Mute  (first heard: Smoot!)"
+
+
+def test_second_listen_asks_before_anything_risky(tmp_path: Path) -> None:
+    world = World(titles=["Page"], processes=["brave.exe"])
+    status, _shown = _speak(world, tmp_path, "Close this step.", "Close this tab.")
+    assert (status, world.acted) == ("ask", [])
+
+
+def test_second_listen_is_ignored_if_it_makes_no_sense_either(tmp_path: Path) -> None:
+    status, shown = _speak(World(), tmp_path, "blah blah", "Open Open Open")
+    assert (status, shown[0]) == ("unknown", "You:    blah blah")
+
+
+def test_second_listen_never_answers_a_question(tmp_path: Path) -> None:
+    """Expecting certain words could turn noise into a "yes"."""
+    world = World(titles=["Notes"], processes=["notepad.exe"])
+    world.assistant.handle("close this window")
+    status, _shown = _speak(world, tmp_path, "He is.", "Yes")
+    assert (status, world.acted) == ("ask", [])
+
+
+def test_second_listen_cannot_wake_ultron(tmp_path: Path) -> None:
+    world = World()
+    status, shown = _speak(world, tmp_path, "blah blah", "Ultron, mute", ambient=True)
+    assert (status, shown, world.acted) == (None, [], [])
+    status, _shown = _speak(world, tmp_path, "Ultron, smoot", "Ultron, mute", ambient=True)
+    assert status == "done"

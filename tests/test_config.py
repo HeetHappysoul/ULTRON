@@ -45,7 +45,8 @@ _VALID_STT = (
     'engine = "moonshine"\n'
     'language = "en"\n'
     'model_arch = "small_streaming"\n'
-    'models_dir = "models"\n\n'
+    'models_dir = "models"\n'
+    'your_words = ["Lofi"]\n\n'
 )
 
 _VALID_NEW = (
@@ -100,6 +101,7 @@ def test_load_valid_config_and_frozen(tmp_path: Path) -> None:
             language="en",
             model_arch="small_streaming",
             models_dir="models",
+            your_words=("Lofi",),
         ),
         apps={"chrome": AppEntry(target="chrome", window_title="Google Chrome")},
         assistant=AssistantConfig(
@@ -159,6 +161,7 @@ def test_load_repo_root_config() -> None:
         language="en",
         model_arch="small_streaming",
         models_dir="models",
+        your_words=("Lofi", "Paint"),
     )
     assert set(cfg.apps) == {
         "chrome",
@@ -232,7 +235,7 @@ def test_unknown_section_raises_config_error(tmp_path: Path) -> None:
         + _VALID_EXECUTOR
         + _VALID_APPS
         + _VALID_AUDIO
-        + '[stt]\nengine = "moonshine"\nlanguage = "en"\nmodel_arch = "small_streaming"\nmodels_dir = "models"\nextra = 1\n\n' + _VALID_NEW,
+        + '[stt]\nengine = "moonshine"\nlanguage = "en"\nmodel_arch = "small_streaming"\nmodels_dir = "models"\nyour_words = []\nextra = 1\n\n' + _VALID_NEW,
     ],
 )
 def test_unknown_key_raises_config_error(tmp_path: Path, toml_body: str) -> None:

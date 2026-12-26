@@ -17,7 +17,7 @@ from ultron.durations import say_duration
 from ultron.executor import Executor
 from ultron.meaning import MeaningMatcher
 from ultron.timers import Timer, TimerBoard
-from ultron.understand import Understander, Understanding, parse_answer
+from ultron.understand import Understander, Understanding, is_risky, parse_answer
 from ultron.wake import after_wake_word
 
 _DISPLAY_NAMES = {
@@ -45,6 +45,22 @@ _QUIET_KINDS = frozenset(
 # After one of these, a waiting question is asked again instead of dropped.
 _NOT_UNDERSTOOD = frozenset({"unknown", "unknown_name", "empty", "unclear_time"})
 _MAX_RETRIES = 2
+
+_COMMAND_WORDS = (
+    "Open",
+    "Close",
+    "Search",
+    "Type",
+    "tab",
+    "window",
+    "volume",
+    "mute",
+    "screenshot",
+    "timer",
+    "song",
+    "Settings",
+    "Camera",
+)
 
 _FAILURES = {
     "no browser in focus": "Click on your browser first, then ask me again.",
@@ -111,7 +127,13 @@ def key_terms(config: Config) -> list[str]:
     Only the names in config.toml. Adding every installed app was tried and made other
     sentences worse.
     """
-    return ["Ultron", *(display_name(name) for name in (*config.apps, *config.sites))]
+    names = [display_name(name) for name in (*config.apps, *config.sites)]
+    return list(dict.fromkeys(["Ultron", *names, *config.stt.your_words]))
+
+
+def second_terms(config: Config) -> list[str]:
+    """Words to expect on the second listen, when the first one made no sense."""
+    return list(dict.fromkeys([*key_terms(config), *_COMMAND_WORDS]))
 
 
 def describe(action: Action) -> str:
@@ -230,14 +252,32 @@ class Assistant:
         """True while a reply is welcome without the wake word."""
         return self._clock() < self._listen_until
 
-    def handle(self, text: str) -> Reply:
-        """Handle one utterance and remember the reply for "say that again"."""
-        reply = self._handle(text)
+    def makes_sense(self, text: str, *, ambient: bool = False) -> bool:
+        """False when listening to the recording again could help.
+
+        A waiting yes/no question always counts as making sense: expecting certain words
+        could turn noise into a "yes".
+        """
+        if self.expecting and self._pending:
+            return True
+        command = after_wake_word(text) if ambient else text
+        if command is None:
+            return True  # Not for Ultron. Listening harder must not change that.
+        if ambient and not command:
+            return True
+        return self._understander.understand(command).status not in _NOT_UNDERSTOOD
+
+    def handle(self, text: str, *, unsure: bool = False) -> Reply:
+        """Handle one utterance and remember the reply for "say that again".
+
+        unsure: the words came from a second listen, so risky actions ask first.
+        """
+        reply = self._handle(text, unsure=unsure)
         if reply.text:
             self._last_text = reply.text
         return reply
 
-    def handle_ambient(self, text: str) -> Reply | None:
+    def handle_ambient(self, text: str, *, unsure: bool = False) -> Reply | None:
         """Handle hands-free speech. None means it was not meant for Ultron."""
         command = after_wake_word(text)
         if command is None:
@@ -247,13 +287,13 @@ class Assistant:
         elif not command:
             self._listen_until = self._clock() + self._answer_timeout
             return Reply("Yes?", "listening")
-        return self.handle(command)
+        return self.handle(command, unsure=unsure)
 
     def announcements(self) -> list[str]:
         """Text for every timer that has just finished."""
         return [self._timer_done(timer) for timer in self.timers.pop_finished()]
 
-    def _handle(self, text: str) -> Reply:
+    def _handle(self, text: str, *, unsure: bool = False) -> Reply:
         pending = self._pending if self.expecting else ()
         retries = self._retries
         self._pending = ()
@@ -271,6 +311,8 @@ class Assistant:
                 return self._ask(pending, "Sorry, I didn't catch that. ")
         self._retries = 0
         match meant.status:
+            case "ok" if unsure and any(is_risky(action) for action in meant.actions):
+                return self._ask(meant.actions)
             case "ok":
                 return self._run(meant.actions)
             case "ask":

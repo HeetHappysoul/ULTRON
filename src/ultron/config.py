@@ -32,7 +32,9 @@ _EXPECTED_AUDIO_KEYS = frozenset(
         "beep",
     }
 )
-_EXPECTED_STT_KEYS = frozenset({"engine", "language", "model_arch", "models_dir"})
+_EXPECTED_STT_KEYS = frozenset(
+    {"engine", "language", "model_arch", "models_dir", "your_words"}
+)
 _EXPECTED_ASSISTANT_KEYS = frozenset(
     {
         "match_meaning",
@@ -103,6 +105,7 @@ class STTConfig:
     language: str
     model_arch: str
     models_dir: str
+    your_words: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -362,6 +365,7 @@ def load_config(path: Path) -> Config:
         language=_require_non_empty_str(stt_table, "[stt]", "language"),
         model_arch=_require_non_empty_str(stt_table, "[stt]", "model_arch"),
         models_dir=_require_non_empty_str(stt_table, "[stt]", "models_dir"),
+        your_words=_require_str_tuple(stt_table, "[stt]", "your_words"),
     )
 
     sites_cfg = _parse_sites(sites_table)

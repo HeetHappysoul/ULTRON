@@ -513,6 +513,10 @@ _SEARCH_RES = (
     ),
     (r"google\s+(?!(?:chrome|mail)\b)(?:for\s+)?(?P<q>.+)", "web_search"),
     (r"look\s+up\s+(?P<q>.+)", "web_search"),
+    (r"search\s+youtube\s+(?P<q>.+)", "search_youtube"),
+    (r"search\s+(?:the\s+web|google|online)\s+(?P<q>.+)", "web_search"),
+    # "Search lofi music": in the live test, "for" was left out every time.
+    (r"search[\s,]+(?!for\b|in\b|through\b)(?P<q>.+)", "search_here"),
 )
 _SEARCH_PATTERNS = tuple(
     (re.compile(rf"^{pattern}$", re.IGNORECASE), action)
@@ -782,7 +786,7 @@ class Understander:
         return None
 
     def _search(self, text: str, norm: str) -> Understanding | None:
-        original = strip_leading_fillers(text).strip().rstrip(".?! ")
+        original = strip_leading_fillers(text).strip().rstrip(".?!, ")
         for candidate in (original, norm):
             for pattern, kind in _SEARCH_PATTERNS:
                 match = pattern.match(candidate)

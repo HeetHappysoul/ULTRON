@@ -15,7 +15,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ultron.apps import load_catalog
-from ultron.assistant import Assistant, Reply, key_terms
+from ultron.assistant import Assistant, Reply, key_terms, second_terms
 from ultron.audio import MicSource, PTTWorker, PushToTalk
 from ultron.config import Config, ConfigError, load_config
 from ultron.executor import Executor, OSBackend, _DryRunOnlyBackend
@@ -66,11 +66,16 @@ class Session:
         tracker = LatencyTracker()
         with tracker.stage("stt"):
             heard = self._stt.transcribe(clip).text
+            again = ""
+            if not self.assistant.makes_sense(heard, ambient=ambient):
+                again = self._stt.listen_again(clip).text
+                if again == heard or not self.assistant.makes_sense(again, ambient=ambient):
+                    again = ""
         with tracker.stage("act"):
             reply = (
-                self.assistant.handle_ambient(heard)
+                self.assistant.handle_ambient(again or heard, unsure=bool(again))
                 if ambient
-                else self.assistant.handle(heard)
+                else self.assistant.handle(again or heard, unsure=bool(again))
             )
         if reply is None:
             return None  # Not for Ultron: not shown, not logged.
@@ -82,7 +87,8 @@ class Session:
         record["level"] = round(level, 4)
         if self._latency is not None:
             self._latency.log(record)
-        self._out(f"You:    {heard or '(nothing)'}")
+        note = f"  (first heard: {heard or 'nothing'})" if again else ""
+        self._out(f"You:    {again or heard or '(nothing)'}{note}")
         self._deliver(reply, f"  [{record['total_ms']:.0f} ms]")
         if level < _QUIET_LEVEL and not ambient:
             self._out("        (That recording was very quiet. Is the right mic on?)")
@@ -235,7 +241,9 @@ def _load_stt(config: Config) -> STTEngine:
     if config.audio.sample_rate != 16000 or config.audio.channels != 1:
         raise STTError("[audio] must use sample_rate = 16000 and channels = 1")
     print("Loading the speech model...", flush=True)
-    stt = MoonshineSTT(config.stt, key_terms=key_terms(config))
+    stt = MoonshineSTT(
+        config.stt, key_terms=key_terms(config), second_terms=second_terms(config)
+    )
     stt.load()
     return stt
 

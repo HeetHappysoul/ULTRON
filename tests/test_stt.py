@@ -269,3 +269,29 @@ def test_a_pause_is_added_so_the_last_word_is_finished(tmp_path: Path) -> None:
     stt.load()
     stt.transcribe(np.ones(1600, dtype=np.int16))
     assert received[-1] == 1600 + 6400
+
+
+def test_second_listen_uses_its_own_words_and_strength(tmp_path: Path) -> None:
+    made: list[tuple] = []
+
+    class _Transcriber:
+        def __init__(self, name: str) -> None:
+            self.name, self.terms = name, []
+
+        def set_keyterms(self, terms: list[str]) -> None:
+            self.terms = terms
+
+        def transcribe_without_streaming(self, *_args: object) -> SimpleNamespace:
+            return SimpleNamespace(lines=[SimpleNamespace(text=self.name)])
+
+    def _factory(_cfg: STTConfig, _dir: Path, *boost: int) -> _Transcriber:
+        made.append(boost)
+        return _Transcriber("second" if boost else "first")
+
+    stt = MoonshineSTT(
+        _stt_config(), models_root=tmp_path, transcriber_factory=_factory, second_terms=["tab"]
+    )
+    stt.load()
+    clip = np.ones(1600, dtype=np.int16)
+    assert (stt.transcribe(clip).text, stt.listen_again(clip).text) == ("first", "second")
+    assert made == [(), (4,)]

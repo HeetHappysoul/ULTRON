@@ -18,6 +18,7 @@ _KEY_ALIASES: dict[str, str] = {
 
 
 _DWMWA_CLOAKED = 14
+_UNUSED_KEY = 0xE8  # Listed as unassigned by Microsoft.
 
 
 def _window_app_id(hwnd: int) -> str:
@@ -64,8 +65,18 @@ class WindowsBackend:
             return self._key_code_cls.from_char(normalized)
         raise ValueError(f"Unsupported key: {name!r}")
 
+    def _claim_input(self) -> None:
+        """Let the next window come to the front.
+
+        Windows only allows that for the program that sent the latest input. This taps a
+        key code that no keyboard has, so nothing else reacts to it.
+        """
+        self._win32api.keybd_event(_UNUSED_KEY, 0, 0, 0)
+        self._win32api.keybd_event(_UNUSED_KEY, 0, self._win32con.KEYEVENTF_KEYUP, 0)
+
     def launch(self, target: str) -> None:
         """Launch an allowlisted executable or command target."""
+        self._claim_input()
         os.startfile(target)
 
     def hotkey(self, *keys: str) -> None:
@@ -83,6 +94,7 @@ class WindowsBackend:
 
     def open_url(self, url: str) -> None:
         """Open a URL in the default system browser."""
+        self._claim_input()
         webbrowser.open(url)
 
     def window(self, command: str) -> None:
@@ -104,6 +116,7 @@ class WindowsBackend:
 
     def launch_installed(self, app: InstalledApp) -> None:
         """Launch a Start menu app by ID, the same way the Start menu does."""
+        self._claim_input()
         os.startfile(f"shell:AppsFolder\\{app.app_id}")
 
     def app_windows(self, app: InstalledApp) -> list[WindowInfo]:
@@ -130,6 +143,7 @@ class WindowsBackend:
         """Bring a window forward. Windows refuses this from a program in the background,
         unless it shares its input with the window that is in front now."""
         gui, process = self._win32gui, self._win32process
+        self._claim_input()
         if gui.IsIconic(handle):
             gui.ShowWindow(handle, self._win32con.SW_RESTORE)
         mine = self._win32api.GetCurrentThreadId()
