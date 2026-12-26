@@ -2,7 +2,7 @@
 
 - **Current task:** T21 — click things on the screen by name
 - **Branch:** `task/T21-click-by-name` (from `task/T20-glow-bar`, which includes T19)
-- **Done:** Code, tests and checks on real windows. 773 tests pass. T00 to T18 are on `main`.
+- **Done:** Code, tests and checks on real windows. Stress-tested for speed. 788 tests pass. T00 to T18 are on `main`.
 - **Exact next step:** Human tries it live, then `APPROVED T21`, which covers T19 and T20 too.
 - **Waiting on:** That live try. After it, the human records a 30 to 60 second demo for the README.
 - **Open questions:** Why closing Notepad with two windows failed once. Only one session should work on this repository at a time.

@@ -174,7 +174,19 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - These scores were measured while the computer voices still ended with a natural pause. The test now cuts that off, as a talk key does. Blind set 3 keeps its clean score with the fix (62 right) and drops to 28 without it. The noisy practice set fell from 36 to 31 of 38 on this harder test.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 773 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser. Clicking was tried on a test page in a real browser (26 of 26 checks, about 0.1 seconds each), and in Calculator and File Explorer (7 of 7).
+**Unit tests:** 788 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser. Clicking was tried on a test page in a real browser (26 of 26 checks, about 0.1 seconds each), and in Calculator and File Explorer (7 of 7).
+
+**Speed under stress**, measured on this laptop before and after fixing what the stress tests found:
+
+| | Before | After |
+|---|---|---|
+| Window in front is frozen | stuck for over a minute | says so in 0.3 s |
+| "Show numbers" with 1,500 links on screen | 5.4 s | 0.35 s |
+| Click on a page with 12,000 links and buttons | 0.72 s | 0.08 s, because it looks while you talk |
+| Name is not on the screen, nothing loading | 2.0 s | 0.4 s |
+| An app that will not close | 5 s | about 2 s, or at once if it shows a question |
+
+About 7,500 random and scrambled sentences on a pretend desktop caused no crash. They did find that "Yes" was only checked when it was a real button, so a website's own "Yes" could have confirmed a delete. That is fixed. After 180 rounds of listening, looking and numbering, memory use was flat.
 
 Run it yourself:
 

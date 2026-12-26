@@ -215,3 +215,28 @@ def test_practice_mode_never_looks_at_windows() -> None:
 def test_ambiguous_name_lists_the_choices() -> None:
     text = _assistant(FakeBackend()).handle("open python").text
     assert text.startswith("I found Python 3.11 and Python 3.14.")
+
+
+@pytest.mark.parametrize(
+    ("state", "shortest", "longest"),
+    [
+        ("asking", 0.0, 0.3),  # A question is open: say so at once.
+        ("", 1.8, 2.5),
+        ("busy", 4.5, 5.5),  # Frozen while it saves: wait for it.
+    ],
+)
+def test_waiting_for_an_app_to_close(state: str, shortest: float, longest: float) -> None:
+    now = [0.0]
+
+    def _sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    backend = FakeBackend(windows=BRAVE[:1], stubborn=True, state=state)
+    config = replace(CONFIG, executor=replace(CONFIG.executor, dry_run=False))
+    executor = Executor(
+        backend, config, threading.Event(), sleep=_sleep, clock=lambda: now[0], catalog=CATALOG
+    )
+    ultron = Assistant(config, executor, catalog=CATALOG, clock=lambda: now[0])
+    ultron.handle("close brave")
+    assert "still open" in ultron.handle("yes").text
+    assert shortest <= now[0] <= longest

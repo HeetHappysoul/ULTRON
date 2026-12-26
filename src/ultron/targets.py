@@ -11,6 +11,9 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
+import numpy as np
+from numpy.typing import NDArray
+
 from ultron.router import normalize
 from ultron.sounds import SOUND_SCORE, sounds_like
 
@@ -129,8 +132,11 @@ def _is_refused(name: str) -> bool:
 
 
 def is_agreeing(target: Target) -> bool:
-    """A "Yes" or "OK" button. What it agrees to is written somewhere else."""
-    return target.role == "button" and normalize(target.name) in _AGREEING
+    """A "Yes" or "OK". What it agrees to is written somewhere else.
+
+    The kind does not matter: many websites build these from links or plain areas.
+    """
+    return normalize(target.name) in _AGREEING
 
 
 def danger_of_yes(around: Sequence[str]) -> str:
@@ -150,8 +156,10 @@ def danger(target: Target, how: str = "") -> str:
     if target.role in ("link", "item", "text") and len(words) > _LONG_NAME:
         # "How to delete a file" is most likely the title of a page, not a button.
         return "ask" if _is_refused(name) else ""
-    if how == "right" or target.role == "tab":
-        return ""  # Only opens a menu, or shows another page.
+    if how == "right":
+        return ""  # Only opens a menu.
+    if target.role == "tab":
+        return "ask" if _is_refused(name) else ""  # Usually only shows another page.
     padded = f" {name} "
     if _is_refused(name):
         return "refuse"
@@ -160,34 +168,48 @@ def danger(target: Target, how: str = "") -> str:
     return ""
 
 
-def _overlap(one: Rect, two: Rect) -> bool:
-    """True if one lies inside the other, give or take a few pixels."""
-    slack = 4
-
-    def _inside(a: Rect, b: Rect) -> bool:
-        return (a[0] >= b[0] - slack and a[1] >= b[1] - slack
-                and a[2] <= b[2] + slack and a[3] <= b[3] + slack)
-
-    return _inside(one, two) or _inside(two, one)
+_SLACK = 4  # Pixels. Edges rarely line up exactly.
 
 
 def _size(rect: Rect) -> int:
     return (rect[2] - rect[0]) * (rect[3] - rect[1])
 
 
+def _nested(rects: NDArray[np.int32], rect: Rect) -> NDArray[np.intp]:
+    """Which of these lie inside the given one, or around it."""
+    left, top, right, bottom = rect
+    inside = (
+        (rects[:, 0] >= left - _SLACK) & (rects[:, 1] >= top - _SLACK)
+        & (rects[:, 2] <= right + _SLACK) & (rects[:, 3] <= bottom + _SLACK)
+    )
+    around = (
+        (rects[:, 0] <= left + _SLACK) & (rects[:, 1] <= top + _SLACK)
+        & (rects[:, 2] >= right - _SLACK) & (rects[:, 3] >= bottom - _SLACK)
+    )
+    return np.flatnonzero(inside | around)
+
+
 def merge_same(targets: Sequence[Target]) -> list[Target]:
-    """Windows often lists one thing twice: a row, and the link inside it. Keep one."""
+    """Windows often lists one thing twice: a row, and the link inside it. Keep one.
+
+    Comparing every pair by itself took 5 seconds on a page with 1,500 links.
+    """
     kept: list[Target] = []
+    names: list[str] = []
+    rects = np.empty((len(targets), 4), dtype=np.int32)
     # Named things first, then small before large.
     for target in sorted(targets, key=lambda item: (not item.name, _size(item.rect))):
         name = normalize(target.name)
         twin = False
-        for other in kept:
-            known = normalize(other.name)
-            alike = not name or (known and (name.startswith(known) or known.startswith(name)))
-            twin = twin or bool(alike and _overlap(target.rect, other.rect))
+        for index in _nested(rects[: len(kept)], target.rect):
+            known = names[index]
+            if not name or (known and (name.startswith(known) or known.startswith(name))):
+                twin = True
+                break
         if not twin:
+            rects[len(kept)] = target.rect
             kept.append(target)
+            names.append(name)
     return in_reading_order(kept)
 
 
@@ -342,7 +364,12 @@ class TargetFinder:
             x = rect[0] + (rect[2] - rect[0]) * across // 100
             y = rect[1] + (rect[3] - rect[1]) * down // 100
             hit = self._at(x, y)
-            if hit is not None and self._holds(target.element, hit):
+            if hit is None:
+                continue
+            same_name = " ".join(str(hit.CachedName or "").split()) == target.name
+            if same_name and target.name and _rect(hit.CachedBoundingRectangle) == rect:
+                return x, y  # Most clicks end here, without asking about the parents.
+            if self._holds(target.element, hit):
                 return x, y
         return None
 
@@ -350,7 +377,7 @@ class TargetFinder:
         from ctypes.wintypes import POINT
 
         try:
-            return self._ui.ElementFromPoint(POINT(x, y))
+            return self._ui.ElementFromPointBuildCache(POINT(x, y), self._request)
         except Exception:  # noqa: BLE001 - nothing there, or it is gone
             return None
 

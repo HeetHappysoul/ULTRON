@@ -227,3 +227,12 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** med (the human asked the agent to test it)
 - **Result:** see docs/PROGRESS.md, T21.
 - **Undo:** The scripts close the windows they opened and delete their temporary files.
+
+## 2026-12-26 | T21 | Stress tests for speed
+- **Why:** The human asked for heavy testing, to find and fix what is slow.
+- **Command:** Temporary scripts give the real assistant commands on heavy pages, a page that keeps changing, a folder with 3,000 empty files, and a small window that is frozen on purpose.
+- **Touches:** Edge with its own temporary profile, File Explorer on a temporary folder, small test windows. Some runs keep up to 6 of the 16 processor threads busy for under a minute. No other window is clicked, and the microphone is not used.
+- **Kill switch:** Every click and key press is refused unless the script's own window is in front. A real Esc stops it.
+- **Risk:** med (the human asked for it)
+- **Result:** see docs/PROGRESS.md, T21.
+- **Undo:** The scripts close what they opened and delete their temporary files.

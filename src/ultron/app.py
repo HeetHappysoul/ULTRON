@@ -174,8 +174,11 @@ def run_push_to_talk(
     clips: queue.Queue[NDArray[np.int16]] = queue.Queue()
     events: queue.Queue[str | None] = queue.Queue()
 
+    talking = threading.Event()
+
     def _on_press() -> None:
         cancel.clear()
+        talking.set()
         session.speaker.stop()  # Ultron must not hear itself.
 
     def _on_error(exc: Exception) -> None:
@@ -211,6 +214,9 @@ def run_push_to_talk(
             if cancel.is_set():
                 session.speaker.stop()
                 session.assistant.put_away()
+            if talking.is_set():
+                talking.clear()
+                session.assistant.look_ahead()
             too_long = ptt.check_timeout()
             if too_long is not None:
                 clips.put(too_long)
@@ -402,6 +408,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             catalog=catalog,
             on_control=lambda action: show_control(bar, action),
         )
+        # One after the other: the speech library crashes if both load at the same time.
         assistant = Assistant(
             config, executor, catalog=catalog, meaning=load_meaning(config)
         )

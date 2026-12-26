@@ -158,7 +158,7 @@ def test_types_nothing_when_unsure_or_unsafe(said: str, options: dict, reply: st
 def test_stops_when_another_window_takes_over() -> None:
     text, backend = _say(
         "type a long sentence with many words in the search box",
-        boxes=[SEARCH], window_ids=[1, 1, 2],
+        boxes=[SEARCH], window_ids=[1, 2],
     )
     assert "Another window" in text
     assert [args for name, args in backend.calls if name == "type_text"] == [

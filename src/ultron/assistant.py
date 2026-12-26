@@ -16,7 +16,7 @@ from ultron.config import Config
 from ultron.durations import say_duration
 from ultron.executor import Executor
 from ultron.meaning import MeaningMatcher
-from ultron.targets import chosen_number
+from ultron.targets import MAX_NUMBERS, chosen_number
 from ultron.timers import Timer, TimerBoard
 from ultron.understand import Understander, Understanding, is_risky, parse_answer
 from ultron.wake import CALLED, MAYBE_CALLED, after_wake_word, hidden_calls
@@ -70,6 +70,7 @@ _COMMAND_WORDS = (
 )
 
 _FAILURES = {
+    "window is frozen": "That window has stopped responding, so I can't use it right now.",
     "clicking in a terminal is blocked": "I don't click inside terminals.",
     "screen changed": "The screen changed, so I didn't click. Please ask me again.",
     "something is in the way": "Something is covering it, so I didn't click.",
@@ -383,6 +384,10 @@ class Assistant:
                 return rest
         return ""
 
+    def look_ahead(self) -> None:
+        """The user has started talking: get ready."""
+        self._executor.look_ahead()
+
     def put_away(self) -> None:
         """Esc: take the numbers off the screen."""
         self._executor.forget_numbers()
@@ -505,7 +510,8 @@ class Assistant:
                 )
                 return Reply(" ".join([*said, question]), "ask", actions=self._pending)
             if result.status == "choose":
-                said.append("Say the number you want.")
+                first = f" These are the first {MAX_NUMBERS}." if result.detail == str(MAX_NUMBERS) else ""
+                said.append(f"Say the number you want.{first}")
                 return Reply(" ".join(said), "choose", actions=actions)
             if result.status == "dry_run":
                 planned.append(describe(action))

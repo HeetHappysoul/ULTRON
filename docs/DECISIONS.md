@@ -315,3 +315,20 @@
 ## 2026-12-26 | T21 | Close the picker after snapping
 - **Choice:** After a snap, press Escape if Windows opens its picker for the other half.
 - **Why:** The picker takes the focus, so the next command went to it.
+
+## 2026-12-26 | T21 | Look at the screen while the user is still talking
+- **Choice:** With the talk key, Ultron reads the window in front as soon as the key goes down. The result is used once, for up to 10 seconds, in the same window. Every click still checks the place again.
+- **Why:** Reading a long page takes up to a second, and browsers describe a page only after being asked. Now that time passes while the user speaks.
+- **Limit:** Not in hands-free mode, where there is no key press to start from.
+
+## 2026-12-26 | T21 | Wait only when something may be loading
+- **Choice:** 0.4 seconds if nothing is going on, up to 3 seconds after Ultron did something, and 2 seconds for a browser window it has not looked at lately.
+- **Why:** A fixed wait of 2 seconds made every "not found" slow.
+
+## 2026-12-26 | T21 | Ask a window if it is alive before reading it
+- **Choice:** Send an empty message and give it 0.3 seconds.
+- **Why:** Reading a frozen window blocked Ultron for over a minute, and Esc could not help.
+
+## 2026-12-26 | T21 | Models are loaded one after the other
+- **Choice:** Keep start-up at about 2.3 seconds.
+- **Why:** Loading both at once was tried, and failed 3 times out of 3 inside the speech library.

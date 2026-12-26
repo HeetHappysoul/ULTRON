@@ -374,7 +374,10 @@ def test_push_to_talk_loop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     monkeypatch.setattr(app, "MicSource", FakeMic)
     monkeypatch.setattr(app, "HotkeyListener", FakeKeys)
     monkeypatch.setattr(FakeKeys, "script", ("press", "release") * 2)
+    looks: list[int] = []
+    monkeypatch.setattr(session.assistant, "look_ahead", lambda: looks.append(1))
     app.run_push_to_talk(session, _loop_config(), world.cancel)
+    assert looks  # The screen is read while the key is held.
     assert world.acted == [("hotkey", ("media_volume_mute",))]
     assert speaker.said == ["Goodbye."]
 

@@ -38,6 +38,9 @@ _NOT_MENUS = frozenset(
 )
 _SNAP_PICKER = "XamlExplorerHostIslandWindow"
 _PICKER_WAIT_S = 0.8
+_ALIVE_MS = 300
+# Minimize, maximize and close, as Windows numbers the parts of a title bar.
+_TITLE_BUTTONS = frozenset([8, 9, 20])
 _UNUSED_KEY = 0xE8  # Listed as unassigned by Microsoft.
 
 
@@ -95,6 +98,10 @@ def _real_pixels() -> Iterator[None]:
         change(before)
 
 
+class WindowFrozenError(RuntimeError):
+    """The window in front does not answer."""
+
+
 class WindowsBackend:
     """Real Windows OSBackend using pywin32, pynput, os.startfile, and webbrowser."""
 
@@ -119,6 +126,39 @@ class WindowsBackend:
         self._controller = keyboard.Controller()
         self._boxes: BoxFinder | None = None
         self._target_finder: TargetFinder | None = None
+
+    def _ask(self, hwnd: int, message: int, value: int = 0) -> int | None:
+        """Send a window a message. None if it does not answer in time."""
+        answer = ctypes.c_size_t(0)
+        ok = ctypes.windll.user32.SendMessageTimeoutW(
+            ctypes.c_void_p(hwnd), message, None, ctypes.c_void_p(value),
+            self._win32con.SMTO_ABORTIFHUNG, _ALIVE_MS, ctypes.byref(answer),
+        )
+        return answer.value if ok else None
+
+    def _need_answer(self) -> None:
+        """Stop if the window in front is frozen.
+
+        Reading a frozen window blocked Ultron for over a minute, and Esc could not help.
+        """
+        front = self.foreground_window()
+        if front and self._ask(front, self._win32con.WM_NULL) is None:
+            raise WindowFrozenError("window is frozen")
+
+    def window_state(self, handle: int) -> str:
+        """"asking" if a question blocks this window, "busy" if it is frozen, else ''."""
+        if not self._win32gui.IsWindow(handle):
+            return ""
+        if not self._win32gui.IsWindowEnabled(handle):
+            return "asking"
+        return "busy" if self._ask(handle, self._win32con.WM_NULL) is None else ""
+
+    def _show(self, handle: int, how: int) -> None:
+        """Change a window without waiting for one that is frozen."""
+        if self.window_state(handle) == "busy":
+            self._win32gui.ShowWindowAsync(handle, how)
+        else:
+            self._win32gui.ShowWindow(handle, how)
 
     def _resolve_key(self, name: str) -> Any:
         normalized = name.strip().lower()
@@ -182,9 +222,9 @@ class WindowsBackend:
         if not hwnd:
             raise RuntimeError("no window in focus")
         if command == "minimize":
-            self._win32gui.ShowWindow(hwnd, self._win32con.SW_MINIMIZE)
+            self._show(hwnd, self._win32con.SW_MINIMIZE)
         elif command == "maximize":
-            self._win32gui.ShowWindow(hwnd, self._win32con.SW_MAXIMIZE)
+            self._show(hwnd, self._win32con.SW_MAXIMIZE)
         elif command in ("left", "right"):
             self._snap(hwnd, command)
         elif command == "close":
@@ -237,7 +277,7 @@ class WindowsBackend:
         when a Store app such as Calculator is in front.
         """
         if self._win32gui.IsIconic(handle):
-            self._win32gui.ShowWindow(handle, self._win32con.SW_RESTORE)
+            self._show(handle, self._win32con.SW_RESTORE)
         self._claim_input()
         time.sleep(_INPUT_SETTLE_S)
         try:
@@ -258,6 +298,7 @@ class WindowsBackend:
         return self._finder().find(window) if window else []
 
     def _finder(self) -> BoxFinder:
+        self._need_answer()
         if self._boxes is None:
             self._boxes = BoxFinder()
         return self._boxes
@@ -298,6 +339,7 @@ class WindowsBackend:
         return found
 
     def _things(self) -> TargetFinder:
+        self._need_answer()
         if self._target_finder is None:
             self._target_finder = TargetFinder()
         return self._target_finder
@@ -335,7 +377,10 @@ class WindowsBackend:
             there = gui.GetAncestor(gui.WindowFromPoint(point), con.GA_ROOT)
             if there not in places:
                 return "something is in the way"
-            if there == places[-1]:  # In an open menu, Windows reports what is behind it.
+            spot = (point[1] & 0xFFFF) << 16 | (point[0] & 0xFFFF)
+            on_title = self._ask(there, con.WM_NCHITTEST, spot) in _TITLE_BUTTONS
+            # In an open menu, Windows reports what is behind it.
+            if there == places[-1] and not on_title:
                 free = self._things().free_point(target, rect)
                 if free is None:
                     return "something is in the way"

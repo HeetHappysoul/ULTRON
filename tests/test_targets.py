@@ -1,6 +1,7 @@
 """Clicking things by name. No real window is touched here."""
 
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -147,6 +148,8 @@ def test_numbers_in_an_answer(said: str, number: int | None) -> None:
         ("Move to Trash", "button", "", "refuse"),
         ("Empty Recycle Bin", "menu", "", "refuse"),
         ("Buy now", "button", "", "refuse"),
+        ("Buy now", "tab", "", "ask"),
+        ("Buy now", "area", "double", "refuse"),
         ("Pay ₹499", "button", "", "refuse"),
         ("Send", "button", "", "ask"),
         ("Sign out", "link", "", "ask"),
@@ -233,6 +236,7 @@ def test_a_number_is_only_a_command_while_numbers_are_shown() -> None:
 def test_another_window_makes_the_numbers_useless() -> None:
     desk = Desk(window_ids=[1, 2])
     desk.say("show numbers")
+    desk.backend.switch_window()
     assert "screen changed" in desk.say("one")
     assert desk.clicks == []
 
@@ -285,9 +289,10 @@ def test_the_rest_of_the_sentence_waits_too() -> None:
     assert desk.clicks == [("Send", ""), ("Save", "")]
 
 
-def test_yes_in_a_delete_question_is_refused() -> None:
+@pytest.mark.parametrize("role", ["button", "link", "area", "item"])
+def test_yes_in_a_delete_question_is_refused(role: str) -> None:
     question = _thing("Permanently delete this file?", "text")
-    desk = Desk(targets=[_thing("Yes")], texts=[question])
+    desk = Desk(targets=[_thing("Yes", role)], texts=[question])
     assert "I don't delete things" in desk.say("click yes")
     assert desk.clicks == []
 
@@ -305,6 +310,7 @@ def test_enter_does_not_press_delete() -> None:
 def test_a_changed_window_after_the_question_stops_the_click() -> None:
     desk = Desk(window_ids=[1, 2])
     desk.say("click send")
+    desk.backend.switch_window()
     assert "screen changed" in desk.say("yes")
     assert desk.clicks == []
 
@@ -400,3 +406,69 @@ def test_number_tags_are_drawn_where_they_belong() -> None:
     assert picture.shape[1] == 300 - 50 + 18
     assert picture[8, 9, 3] > 230 and picture[55, 255, 3] > 230
     assert picture[30, 100].tolist() == [0, 0, 0, 0]
+
+
+def test_not_found_is_said_quickly_when_nothing_is_loading() -> None:
+    desk = Desk(processes=["notepad.exe"])
+    desk.say("click banana")
+    assert desk.now < 0.6
+
+
+def test_a_page_that_just_opened_gets_more_time() -> None:
+    desk = Desk(processes=["notepad.exe"], targets=[FILE])
+    desk.say("click file")
+    started, things = desk.now, desk.backend.targets
+
+    def _later(*, words: bool = False) -> list[Target]:
+        return things(words=words) + ([SAVE] if desk.now - started > 1.5 and not words else [])
+
+    desk.backend.targets = _later
+    assert desk.say("click save") == "Clicked save."
+
+
+def test_a_browser_gets_time_to_wake_up_once() -> None:
+    desk = Desk(targets=[FILE])
+    desk.say("click banana")
+    first = desk.now
+    desk.say("click banana")
+    assert 1.5 < first < 2.5
+    assert desk.now - first < 0.6
+
+
+def test_the_look_taken_while_talking_is_used_once() -> None:
+    desk = Desk()
+    desk.assistant.look_ahead()
+    desk.backend.things = []
+    assert desk.say("click sign in") == "Clicked sign in."
+    assert "can't find" in desk.say("click sign in")
+
+
+def test_an_old_look_or_another_window_is_not_used() -> None:
+    desk = Desk(window_ids=[1, 2])
+    desk.assistant.look_ahead()
+    desk.backend.things = []
+    desk.backend.switch_window()
+    assert "can't find" in desk.say("click sign in")
+    desk.backend.things = ALL
+    desk.assistant.look_ahead()
+    desk.backend.things = []
+    desk.now += 11
+    assert "can't find" in desk.say("click sign in")
+
+
+def test_looking_ahead_never_breaks_anything() -> None:
+    desk = Desk()
+
+    def _frozen(*, words: bool = False) -> list[Target]:
+        raise RuntimeError("window is frozen")
+
+    desk.backend.targets = _frozen
+    desk.assistant.look_ahead()
+    assert "stopped responding" in desk.say("click sign in")
+
+
+def test_merging_many_things_is_quick() -> None:
+    many = [_thing(f"row {n}", "link", x=n % 40 * 90, y=n // 40 * 25) for n in range(2000)]
+    started = time.perf_counter()
+    assert len(merge_same(many)) == 2000
+    assert time.perf_counter() - started < 1.5

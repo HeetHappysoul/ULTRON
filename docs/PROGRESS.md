@@ -185,3 +185,14 @@
 - Speech: blind set 4 is unchanged (72 and 67 of 100 right, 0 of 50 ordinary sentences acted on), the human's recordings 30 of 30, and 367 older sentences give the same result as before.
 - `ruff check .` clean and `pytest` 773 passed. No new packages.
 - Needs hardware check: a real microphone, and how the numbers look on screen.
+
+## 2026-12-26 | T21 — Stress tests for speed
+- The human asked for heavy testing. The live log showed three failed commands that took 3 to 5 seconds, against a usual 0.16. The cause was fixed waiting times.
+- Fixed: a frozen window blocked Ultron for over a minute (now 0.3 s), number tags on a crowded page took 5.4 s (now 0.35 s), clicks on a very long page took 0.72 s (now 0.08 s), "not found" took 2 s (now 0.4 s when nothing is loading), and waiting for an app that does not close took 5 s (now about 2 s).
+- Fixed: "click minimize", "maximize" and "close" failed in a browser, because the title bar was taken for something covering them. Now 5 of 5.
+- Safety: a "Yes" or "OK" that is not a real button was not checked for delete questions. Found by random sentences, fixed, then 3,746 new sentences with no crash and no dangerous click.
+- 180 rounds without growing memory. With 6 of 16 threads busy, a click takes 0.18 s.
+- Tried and taken out: loading both models at once. The speech library fails.
+- Unchanged: 367 older sentences, blind set 4 (72 and 67 of 100), the human's recordings 30 of 30, browser 26 of 26, Calculator and File Explorer 7 of 7.
+- `ruff check .` clean and `pytest` 788 passed. No new packages.
+- Needs hardware check: looking while talking, with a real key press and microphone.

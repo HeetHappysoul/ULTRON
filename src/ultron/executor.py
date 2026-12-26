@@ -205,13 +205,18 @@ _EDIT_KEYS: dict[str, tuple[str, ...]] = {
     "save": ("ctrl", "s"),
     "enter": ("enter",),
 }
-_BOX_WAIT_S = 2.0  # A page that is still loading gets this long to show its boxes.
 _FOCUS_WAIT_S = 1.0
 _CONFIRM_WAIT_S = 2.0
 _PAGE_SETTLE_S = 1.0
 _MAX_BOX_NAME = 40
-_FIND_WAIT_S = 2.0  # A menu or page may still be opening.
+_CALM_WAIT_S = 0.4  # Nothing is loading, so what is not here now will not come.
+_LOADING_S = 3.0  # After Ultron did something, a menu or page may still be opening.
+_WAKE_S = 2.0  # Browsers describe a page to other programs only after being asked.
+_ASLEEP_AFTER_S = 30.0
 _ALIKE_WAIT_S = 0.6  # Give the right name this long before settling for a similar one.
+_FRESH_S = 10.0  # How long a look taken while the user was talking stays useful.
+_JUST_SEEN_S = 3.0  # Recent enough to count as the first look.
+_CLOSE_WAIT_S = 2.0
 _ZOOM_KEYS = {"in": ("ctrl", "="), "out": ("ctrl", "-"), "reset": ("ctrl", "0")}
 _NAVIGATE_KEYS = {
     "back": ("alt", "left"),
@@ -410,6 +415,8 @@ class OSBackend(Protocol):
 
     def targets(self, *, words: bool = False) -> list[Target]: ...
 
+    def window_state(self, handle: int) -> str: ...
+
     def click(self, target: Target, how: str) -> str: ...
 
     def focused(self) -> Target | None: ...
@@ -455,6 +462,9 @@ class Executor:
         self._numbers_until = 0.0
         self._numbers_window = 0
         self._asked: tuple[ClickOn, Target, int] | None = None
+        self._acted_at = -math.inf
+        self._awake: dict[int, tuple[float, float]] = {}  # Window: first and last look.
+        self._ahead: tuple[int, float, list[Target]] | None = None
 
     def window_count(self, name: str) -> int | None:
         """How many windows an app has open. None in practice mode or if unknown."""
@@ -478,11 +488,31 @@ class Executor:
             if self._cancel_event.is_set():
                 return ("cancelled", "cancelled")
             self._backend.close_window(window.handle)
-        outcome = self._poll(lambda: not self._backend.app_windows(app))
+        left = len(windows)
+        waited_since = self._clock()
+        stuck = False
+
+        def _gone() -> bool:
+            nonlocal left, waited_since, stuck
+            still = self._backend.app_windows(app)
+            now = self._clock()
+            if len(still) != left:
+                left, waited_since = len(still), now
+            states = [self._backend.window_state(window.handle) for window in still]
+            if "busy" in states:
+                waited_since = now  # Still working on it.
+            stuck = bool(still) and (
+                "asking" in states or now - waited_since >= _CLOSE_WAIT_S
+            )
+            return not still or stuck
+
+        outcome = self._poll(_gone)
+        if stuck:
+            outcome = "focus timeout"
         if outcome == "focus timeout":
-            left = self._backend.app_windows(app)
-            if left:  # Usually it is asking about unsaved work, maybe behind others.
-                self._backend.bring_to_front(left[0].handle)
+            remaining = self._backend.app_windows(app)
+            if remaining:  # Usually it is asking about unsaved work, maybe behind others.
+                self._backend.bring_to_front(remaining[0].handle)
             return ("failed", "app is still open")
         return ("cancelled", "cancelled") if outcome else None
 
@@ -561,7 +591,7 @@ class Executor:
                 return self._clock() >= settle_until
             return bool(fits)
 
-        if self._poll(_found, _BOX_WAIT_S) == "cancelled":
+        if self._poll(_found, self._patience()) == "cancelled":
             return ("cancelled", "cancelled")
         if not fits:
             return ("failed", "no such box")
@@ -639,6 +669,37 @@ class Executor:
         proc = self._backend.foreground_process().strip().lower()
         return proc in {p.lower() for p in self._config.executor.no_type_processes}
 
+    def look_ahead(self) -> None:
+        """Look at the window in front while the user is still talking.
+
+        A long page takes up to a second to read, and a browser first has to wake up.
+        """
+        if self._config.executor.dry_run:
+            return
+        self._ahead = None
+        try:
+            if self._in_terminal():
+                return
+            window = self._backend.foreground_window()
+            self._patience()
+            self._ahead = (window, self._clock(), self._backend.targets())
+        except Exception:  # noqa: BLE001 - the command itself will report what is wrong
+            return
+
+    def _patience(self) -> float:
+        """How long something may still take to appear in the window in front."""
+        now = self._clock()
+        wait = max(_CALM_WAIT_S, self._acted_at + _LOADING_S - now)
+        proc = self._backend.foreground_process().strip().lower()
+        if proc in {p.lower() for p in self._config.executor.browser_processes}:
+            window = self._backend.foreground_window()
+            first, last = self._awake.get(window, (now, now))
+            if now - last > _ASLEEP_AFTER_S:
+                first = now
+            self._awake[window] = (first, now)
+            wait = max(wait, first + _WAKE_S - now)
+        return wait
+
     def _show_numbers(self) -> tuple[str, str] | None:
         self.forget_numbers()
         if self.on_numbers is None:
@@ -651,7 +712,7 @@ class Executor:
             found[:] = merge_same(self._backend.targets())
             return bool(found)
 
-        if self._poll(_any, _FIND_WAIT_S) == "cancelled":
+        if self._poll(_any, self._patience()) == "cancelled":
             return ("cancelled", "cancelled")
         if not found:
             return ("failed", "nothing to click")
@@ -660,26 +721,43 @@ class Executor:
 
     def _find_target(self, step: ClickOn) -> tuple[list[Target], bool] | None:
         """Look for a name until it appears. None if Esc was pressed."""
+        ahead, self._ahead = self._ahead, None
+        early: list[Target] | None = None
+        if ahead and ahead[0] == self._backend.foreground_window():
+            age = self._clock() - ahead[1]
+            fits, sure = pick_targets(ahead[2], step.name)
+            if len(fits) == 1 and sure and not step.nth and age <= _FRESH_S:
+                return fits, True
+            early = ahead[2] if age <= _JUST_SEEN_S else None
+
         best: list[Target] = []
         exact = False
         started = self._clock()
+        patience = self._patience()
+        alike_after = _ALIKE_WAIT_S if patience > _CALM_WAIT_S else 0.0
 
         def _found() -> bool:
-            nonlocal best, exact
+            nonlocal best, exact, early
             for words in (False, True):  # Real buttons first, then plain text.
-                fits, sure = pick_targets(self._backend.targets(words=words), step.name)
+                seen = None if words else early
+                early = None
+                if seen is None:
+                    seen = self._backend.targets(words=words)
+                fits, sure = pick_targets(seen, step.name)
                 if fits and sure:
                     best, exact = fits, True
                     return True
                 if fits and not best:
                     best = fits
-            return bool(best) and self._clock() - started >= _ALIKE_WAIT_S
+            return bool(best) and self._clock() - started >= alike_after
 
-        if self._poll(_found, _FIND_WAIT_S) == "cancelled":
+        if self._poll(_found, patience) == "cancelled":
             return None
         return best, exact
 
-    def _click_on(self, step: ClickOn) -> tuple[str, str] | None:
+    def _click_on(
+        self, step: ClickOn, *, may_retry: bool = True
+    ) -> tuple[str, str] | None:
         if self._in_terminal():
             return ("failed", "clicking in a terminal is blocked")
         window = self._backend.foreground_window()
@@ -723,7 +801,10 @@ class Executor:
         if risk or not exact:
             self._asked = (step, target, window)
             return ("confirm", target.name[:_MAX_BOX_NAME])
-        return self._click_target(target, step.how)
+        failure = self._click_target(target, step.how)
+        if failure == ("failed", "screen changed") and number is None and may_retry:
+            return self._click_on(step, may_retry=False)  # It moved: look once more.
+        return failure
 
     def _risk(self, target: Target, how: str = "") -> str:
         """What a button does, or for "Yes", what it says yes to."""
@@ -736,7 +817,7 @@ class Executor:
         """Press keys, unless Enter or space would press a button that deletes."""
         if step.keys in (("enter",), ("space",)):
             target = self._backend.focused()
-            pressed = target is not None and target.role in ("button", "menu", "link")
+            pressed = target is not None and target.role != "box"
             if target is not None and pressed and self._risk(target) == "refuse":
                 return ("failed", f"will not click: {target.name[:_MAX_BOX_NAME]}")
         self._backend.hotkey(*step.keys)
@@ -916,6 +997,7 @@ class Executor:
                     detail=detail,
                 )
             steps_run += 1
+            self._acted_at = self._clock()
 
         return ExecResult(
             status="done",
@@ -985,6 +1067,9 @@ class _DryRunOnlyBackend:
 
     def click(self, target: Target, how: str) -> str:
         raise AssertionError("dry-run CLI must never call click")
+
+    def window_state(self, handle: int) -> str:
+        raise AssertionError("dry-run CLI must never call window_state")
 
     def focused(self) -> Target | None:
         raise AssertionError("dry-run CLI must never call focused")

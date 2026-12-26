@@ -27,6 +27,7 @@ class FakeBackend:
         texts: Sequence[Target] = (),
         focused: Target | None = None,
         click_problem: str = "",
+        state: str = "",
     ) -> None:
         self.windows = list(windows)
         self._stubborn = stubborn
@@ -36,6 +37,7 @@ class FakeBackend:
         self.texts = list(texts)
         self._focused = focused
         self._click_problem = click_problem
+        self._state = state
         self.boxes = list(boxes)
         self._cursor = next((box.key for box in boxes if box.focused), None)
         self._typed: dict[int | None, str] = {}
@@ -51,6 +53,8 @@ class FakeBackend:
 
     def _record(self, method: str, *args: Any) -> None:
         self.calls.append((method, args))
+        if method in ("type_text", "click") and len(self._window_ids) > 1:
+            self._window_ids.pop(0)  # Another window comes to the front.
         if self._on_call is not None:
             self._on_call(method, args)
         if method in self._errors:
@@ -94,7 +98,11 @@ class FakeBackend:
         return self._address
 
     def foreground_window(self) -> int:
-        return self._window_ids.pop(0) if len(self._window_ids) > 1 else self._window_ids[0]
+        return self._window_ids[0]
+
+    def switch_window(self) -> None:
+        """Another window comes to the front."""
+        self._window_ids.pop(0)
 
     def text_boxes(self) -> list[TextBox]:
         return self.boxes
@@ -115,6 +123,9 @@ class FakeBackend:
     def click(self, target: Target, how: str) -> str:
         self._record("click", target.name, how)
         return self._click_problem
+
+    def window_state(self, handle: int) -> str:
+        return self._state
 
     def focused(self) -> Target | None:
         return self._focused
