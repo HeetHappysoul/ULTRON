@@ -96,6 +96,13 @@ class WaitForApp:
 
 
 @dataclass(frozen=True)
+class SwitchToApp:
+    """Bring an open app forward, or open it if it is not running."""
+
+    app: InstalledApp
+
+
+@dataclass(frozen=True)
 class CloseApp:
     """Ask every window of this app to close, then check that they did."""
 
@@ -138,6 +145,7 @@ Step = (
     | LaunchInstalled
     | WaitForApp
     | CloseApp
+    | SwitchToApp
     | TypeInBox
     | SearchHere
 )
@@ -201,6 +209,12 @@ def plan(
         if installed is None:
             raise ExecError(f"app not allowed: {app_name}")
         return [LaunchInstalled(installed), WaitForApp(installed)]
+
+    if action.kind is ActionType.SWITCH_APP:
+        app = resolve_app(action.args["app"], config, catalog)
+        if app is None:
+            raise ExecError(f"app not allowed: {action.args['app']}")
+        return [SwitchToApp(app), WaitForApp(app)]
 
     if action.kind is ActionType.CLOSE_APP:
         app = resolve_app(action.args["app"], config, catalog)
@@ -532,6 +546,13 @@ class Executor:
             return None
         if isinstance(step, LaunchInstalled):
             self._backend.launch_installed(step.app)
+            return None
+        if isinstance(step, SwitchToApp):
+            windows = self._backend.app_windows(step.app)
+            if windows:
+                self._backend.bring_to_front(windows[0].handle)
+            else:
+                self._backend.launch_installed(step.app)
             return None
         if isinstance(step, WaitForApp):
             return self._wait_for_app(step.app)

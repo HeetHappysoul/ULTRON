@@ -78,6 +78,7 @@ class FakeBackend:
 
     def bring_to_front(self, handle: int) -> None:
         self._record("bring_to_front", handle)
+        self.windows.sort(key=lambda window: window.handle != handle)
         self._behind = False
 
     def page_address(self) -> str:

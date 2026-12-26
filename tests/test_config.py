@@ -161,7 +161,7 @@ def test_load_repo_root_config() -> None:
         language="en",
         model_arch="small_streaming",
         models_dir="models",
-        your_words=("Lofi", "Paint"),
+        your_words=("Lofi", "Paint", "Claude"),
     )
     assert set(cfg.apps) == {
         "chrome",

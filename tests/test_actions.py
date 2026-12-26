@@ -11,6 +11,7 @@ def test_action_type_exact_members() -> None:
     assert [member.value for member in ActionType] == [
         "open_app",
         "close_app",
+        "switch_app",
         "new_tab",
         "close_tab",
         "type_text",
@@ -33,7 +34,7 @@ def test_action_type_exact_members() -> None:
         "exit",
         "none",
     ]
-    assert len(ActionType) == 23
+    assert len(ActionType) == 24
 
 
 @pytest.mark.parametrize(

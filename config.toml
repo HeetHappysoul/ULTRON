@@ -40,7 +40,7 @@ language = "en"
 model_arch = "small_streaming"
 models_dir = "models"
 # Words you use that Ultron often mishears. Keep this list short.
-your_words = ["Lofi", "Paint"]
+your_words = ["Lofi", "Paint", "Claude"]
 
 [assistant]
 match_meaning = true

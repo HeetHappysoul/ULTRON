@@ -425,6 +425,9 @@ _LOOSE_OPEN_RE = re.compile(
 _AROUND_OPEN_RE = re.compile(
     r"^(?:get (.+) (?:running|going|open|started)|(?:put|get) (.+) (?:on|up on) (?:the |my )?screen)$"
 )
+_SWITCH_RE = re.compile(
+    r"^(?:switch|go|come|get|take me) (?:back )?to (.+?)(?: windows?)?$"
+)
 _CLOSE_RE = re.compile(
     r"^(?:close down|close|quit|exit|shut down|shut|end|kill) (?:all )?(.+?)(?: windows?)?$"
 )
@@ -499,6 +502,15 @@ _TIMER_START_RE = re.compile(
     r"^(?:(?:set|start|create|make|put) (?:me )?(?:a |an |another |the )?timer|remind me)\b"
 )
 _SEARCH_RES = (
+    # "Search X in the search bar and enter". The end is often misheard: "bar" as "by",
+    # "and enter" as "and dull". Searching presses Enter anyway.
+    (
+        (
+            r"search[\s,]+(?:for\s+)?(?P<q>.+?)\s+(?:in|on|into)\s+(?:the\s+)?search\s+"
+            r"(?:box|bar|by|field)(?:[\s,]+and\b.{0,20})?"
+        ),
+        "search_here",
+    ),
     (
         r"(?:search|find|look)\s+(?:up\s+|for\s+|me\s+)?(?P<q>.+?)\s+on\s+youtube",
         "search_youtube",
@@ -608,7 +620,10 @@ def _drop_false_start(text: str) -> str:
     rest = strip_leading_fillers(text)
     match = _FALSE_START_RE.match(rest)
     if match and re.match(r"^\w+\s*[,.!?]", rest):
-        return rest[match.end() :]
+        again = rest[match.end() :]
+        # "Search, rain sound in search bar" only mentions the word a second time.
+        if _tidy(normalize(again)).startswith(match[1].lower() + " "):
+            return again
     return text
 
 
@@ -762,7 +777,13 @@ class Understander:
         if routed.action is not None:
             return self._from_router(routed.action, routed.matched_rule or "")
 
-        for finder in (self._search, self._timer, self._open, self._close_named):
+        for finder in (
+            self._search,
+            self._timer,
+            self._switch_named,
+            self._open,
+            self._close_named,
+        ):
             found = finder(text, tidy)
             if found is not None:
                 return found
@@ -842,6 +863,18 @@ class Understander:
             wanted = next(group for group in loose.groups() if group)
         wanted = _REASON_RE.sub("", wanted)
         return self._named(wanted, "open <name>")
+
+    def _switch_named(self, _text: str, norm: str) -> Understanding | None:
+        """ "Switch back to Claude" shows the window that is open already."""
+        match = _SWITCH_RE.match(norm)
+        found = (
+            self._lookup(_trim_name(match[1]), "switch to <name>") if match else None
+        )
+        if found is None or found.status != "ok":
+            return found
+        if found.actions[0].kind is ActionType.OPEN_SITE:
+            return found
+        return Understanding("ok", (_to_switch(found.actions[0]),), found.rule)
 
     def _close_named(self, _text: str, norm: str) -> Understanding | None:
         match = _CLOSE_RE.match(norm)
@@ -959,7 +992,11 @@ class Understander:
         spelled = self._spelled_like(norm)
         if spelled is None or spelled.status != "ask":
             return spelled
-        if spelled.actions[0].kind in (ActionType.OPEN_APP, ActionType.CLOSE_APP):
+        if spelled.actions[0].kind in (
+            ActionType.OPEN_APP,
+            ActionType.CLOSE_APP,
+            ActionType.SWITCH_APP,
+        ):
             return spelled  # Probably a misheard name, which has no meaning to compare.
         if self._is_talk(norm):
             return None  # "What's the weather" is spelled like "what's the date".
@@ -979,6 +1016,11 @@ class Understander:
             return None
         norm = _tidy(norm)
         phrase = _canon(norm)
+        switching = _SWITCH_RE.match(norm)
+        if switching:
+            near = self._near_installed(_trim_name(switching[1]))
+            if near is not None and near.actions[0].kind is ActionType.OPEN_APP:
+                return Understanding("ask", (_to_switch(near.actions[0]),), near.rule)
         opening = _OPEN_RE.match(norm) or _LOOSE_OPEN_RE.match(norm)
         if opening:
             # Compare names only. The shared word "open" would inflate every score.
@@ -1151,6 +1193,10 @@ class Understander:
             if len(name.split()) <= 2:
                 return Understanding("unknown_name", rule="close <name>", name=name)
         return Understanding("unknown")
+
+
+def _to_switch(action: Action) -> Action:
+    return parse_action({"action": "switch_app", "app": action.args["app"]})
 
 
 def _to_close(action: Action) -> Action:

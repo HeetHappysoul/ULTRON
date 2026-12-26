@@ -12,6 +12,7 @@ class ActionType(StrEnum):
 
     OPEN_APP = "open_app"
     CLOSE_APP = "close_app"
+    SWITCH_APP = "switch_app"
     NEW_TAB = "new_tab"
     CLOSE_TAB = "close_tab"
     TYPE_TEXT = "type_text"
@@ -66,6 +67,7 @@ class _ArgSpec:
 
 _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
     ActionType.OPEN_APP: (_ArgSpec("app", required=True, min_len=1, max_len=64),),
+    ActionType.SWITCH_APP: (_ArgSpec("app", required=True, min_len=1, max_len=64),),
     ActionType.CLOSE_APP: (_ArgSpec("app", required=True, min_len=1, max_len=64),),
     ActionType.NEW_TAB: (),
     ActionType.CLOSE_TAB: (),

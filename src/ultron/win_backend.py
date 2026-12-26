@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import webbrowser
 from typing import Any
 
@@ -21,6 +22,7 @@ _DWMWA_CLOAKED = 14
 _INPUT_KEYBOARD = 1
 _KEY_UP = 0x0002
 _KEY_UNICODE = 0x0004
+_INPUT_SETTLE_S = 0.02
 _UNUSED_KEY = 0xE8  # Listed as unassigned by Microsoft.
 
 
@@ -179,25 +181,21 @@ class WindowsBackend:
         return int(self._win32gui.GetForegroundWindow() or 0)
 
     def bring_to_front(self, handle: int) -> None:
-        """Bring a window forward. Windows refuses this from a program in the background,
-        unless it shares its input with the window that is in front now."""
-        gui, process = self._win32gui, self._win32process
+        """Bring a window forward. The caller checks whether it worked.
+
+        Sharing input with the window in front also works, but Windows refuses that
+        when a Store app such as Calculator is in front.
+        """
+        import ctypes
+
+        if self._win32gui.IsIconic(handle):
+            self._win32gui.ShowWindow(handle, self._win32con.SW_RESTORE)
         self._claim_input()
-        if gui.IsIconic(handle):
-            gui.ShowWindow(handle, self._win32con.SW_RESTORE)
-        mine = self._win32api.GetCurrentThreadId()
-        front, _pid = process.GetWindowThreadProcessId(gui.GetForegroundWindow())
-        attached = False
+        time.sleep(_INPUT_SETTLE_S)
         try:
-            if front and front != mine:
-                process.AttachThreadInput(mine, front, True)
-                attached = True
-            gui.SetForegroundWindow(handle)
-        except Exception as exc:  # noqa: BLE001 - the caller checks whether it worked
-            print(f"Could not bring the window forward: {exc}", file=sys.stderr)
-        finally:
-            if attached:
-                process.AttachThreadInput(mine, front, False)
+            self._win32gui.SetForegroundWindow(handle)
+        except Exception:  # noqa: BLE001 - refused: use the way Alt+Tab does it
+            ctypes.windll.user32.SwitchToThisWindow(handle, True)
 
     def page_address(self) -> str:
         """Address shown in the browser in focus, or ''."""

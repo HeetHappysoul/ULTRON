@@ -36,6 +36,7 @@ _QUIET_KINDS = frozenset(
         ActionType.EDIT,
         ActionType.WINDOW,
         ActionType.TYPE_TEXT,
+        ActionType.SWITCH_APP,
         ActionType.TYPE_IN_BOX,
         ActionType.NEW_TAB,
         ActionType.CLOSE_TAB,
@@ -142,6 +143,8 @@ def describe(action: Action) -> str:
     match action.kind:
         case ActionType.OPEN_APP:
             return f"open {display_name(args['app'])}"
+        case ActionType.SWITCH_APP:
+            return f"switch to {display_name(args['app'])}"
         case ActionType.CLOSE_APP:
             return f"close {display_name(args['app'])}"
         case ActionType.OPEN_SITE:
