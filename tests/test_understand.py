@@ -177,3 +177,32 @@ def test_the_same_wish_said_twice_runs_once(ultron: Understander) -> None:
 @pytest.mark.parametrize("text", ["show me the money", "check my work", "get the dog running"])
 def test_loose_openings_need_a_known_name(ultron: Understander, text: str) -> None:
     assert ultron.understand(text).status != "ok"
+
+
+def test_one_wish_said_two_ways_runs_once(ultron: Understander) -> None:
+    """Show desktop is a switch: pressing it twice brings every window back."""
+    assert len(ultron.understand("hide everything and show me the desktop").actions) == 1
+
+
+def test_a_command_with_a_reason_asks(ultron: Understander) -> None:
+    for text, kind in (
+        ("bring up notepad, something is eating my memory", "open_app"),
+        ("cancel the timer, I don't need it anymore", "cancel_timer"),
+    ):
+        meant = ultron.understand(text)
+        assert (meant.status, [str(a.kind) for a in meant.actions]) == ("ask", [kind])
+
+
+@pytest.mark.parametrize("text", ["open notepad, no don't", "open notepad, wait no", "mute, no"])
+def test_a_second_thought_is_not_a_reason(ultron: Understander, text: str) -> None:
+    assert ultron.understand(text).actions == ()
+
+
+def test_only_a_name_asks_to_open_it(ultron: Understander) -> None:
+    meant = ultron.understand("notepad please")
+    assert (meant.status, str(meant.actions[0].kind)) == ("ask", "open_app")
+
+
+def test_write_down_types_the_words(ultron: Understander) -> None:
+    action = ultron.understand("Write down thank you for your patience.").actions[0]
+    assert action.to_dict() == {"action": "type_text", "text": "thank you for your patience"}

@@ -2,7 +2,7 @@
 
 A Windows 11 desktop assistant in Python that turns plain-English commands into safe, checked desktop actions. It is for people who want voice control of their PC without sending audio to a cloud service.
 
-**Status: in progress (T10).** You can talk to it: hold a key, speak, and it acts and answers out loud. Everything has been tested with computer voices and fake hardware. The live test with a real microphone is still to do.
+**Status: in progress (T11).** You can talk to it: hold a key, speak, and it acts and answers out loud. Everything has been tested with computer voices and fake hardware. The live test with a real microphone is still to do.
 
 [![CI](https://github.com/HeetHappysoul/ULTRON/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HeetHappysoul/ULTRON/actions/workflows/ci.yml)
 
@@ -47,6 +47,7 @@ flowchart LR
 | `src/ultron/understand.py` | Turns everyday wording into actions, and decides when to ask |
 | `src/ultron/apps.py` | Lists the installed apps and decides which open window belongs to which app |
 | `src/ultron/boxes.py` | Finds the text box you name, such as "the search box" |
+| `src/ultron/meaning.py` | Matches new wordings to known commands by meaning, with a small offline model |
 | `src/ultron/router.py` | The original strict rules, checked before anything looser |
 | `src/ultron/actions.py` | The list of allowed actions. Rejects everything else |
 | `src/ultron/executor.py` | Builds the plan and runs the safety checks |
@@ -59,7 +60,7 @@ flowchart LR
 You need Windows 11, Git and Python 3.11. In PowerShell:
 
 ```powershell
-git clone -b task/T10-type-into-box https://github.com/HeetHappysoul/ULTRON.git
+git clone -b task/T11-meaning-match https://github.com/HeetHappysoul/ULTRON.git
 cd ULTRON
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
@@ -68,6 +69,7 @@ py -3.11 -m venv .venv
 Start in practice mode. The first voice run downloads the speech model (about 138 MB). After that it works offline.
 
 ```powershell
+.venv\Scripts\python -m ultron --get-model   # optional: 200 MB, understands more wordings
 .venv\Scripts\python -m ultron --text        # type commands, no microphone
 .venv\Scripts\python -m ultron               # hold Right Ctrl and speak
 ```
@@ -106,7 +108,8 @@ The full list is in [docs/DECISIONS.md](docs/DECISIONS.md).
 | It never types into a password box | A misheard password helps nobody, and the text would appear on screen | You type passwords yourself |
 | Installers never open by voice | "Uninstall Node.js" is a normal Start menu entry, and opening it starts the uninstaller | You open those yourself |
 | One "don't" cancels the whole sentence | Doing nothing is easy to fix. Doing half of a cancelled sentence is not | You may have to repeat yourself |
-| Fixed rules, not an AI model, choose the action | The same words always do the same thing | New wordings are often missed. See the results |
+| Fixed rules first, then a small model that can only point at a known command | The same words always do the same thing, and the model cannot invent an action. It asks before it acts | About 335 MB of memory, and one more "yes" for new wordings |
+| The model never sees a sentence with "don't" | It rated "don't lock the computer" 0.91 for locking the computer | Those sentences get no help from the model |
 | Block typing, pasting and closing in terminals | Typed text could run as a command | You can't dictate into a terminal |
 | Check the browser by process name, not title | A file called "Brave new world.txt" could fool a title check | New browsers must be added to `config.toml` |
 | Log timings, never words | Voice commands can be private | Harder to see what went wrong later |
@@ -123,18 +126,20 @@ The blind sentences were written by a separate AI agent that had not seen the co
 |---|---|---|---|---|---|
 | 1 | 51 of 90 | 8 | 46 of 90 | 6 of 90 | 0 of 60 |
 | 2 (after improvements) | 59 of 90 | 6 | 50 of 90 | 4 of 90 | 0 of 60 |
+| 3 (with the meaning model) | 54 of 100 | 25 | 49 of 100 | not run | 0 of 100 |
 
-- Each set has 45 commands and 15 sentences that must do nothing, spoken by two voices.
+- Sets 1 and 2 each have 45 commands and 15 sentences that must do nothing. Set 3 has 50 and 25, with more indirect wording. Two voices speak each one.
+- **What the meaning model adds:** on blind test 3, the same code understood 67 of 100 commands without it and 79 with it in clean audio (61 and 71 in noise). "Understood" counts the commands where Ultron asked first and had the right idea. The model never turned ordinary talk into an action or a question. It did make one question worse: asked for the date and the battery, Ultron gave only the battery. That is fixed now.
 - "Right" means it acted correctly without asking. After blind test 1, I changed the scoring so that "four" equals "4" and a leading "the" is ignored. With the original scoring that first run was 47 clean and 42 noisy. The old rules were scored the original way in test 1.
 - The old rules knew far fewer commands, so that column mostly shows how much was missing.
-- After the last fixes the same sentences score 83 and 81 of 90 in clean audio. **Those are not blind results**, because the fixes were made with those sentences in view.
+- After later fixes, sets 1, 2 and 3 score 83 of 90, 81 of 90 and 62 of 100 in clean audio, with 5, 6 and 29 more asked first. **Those are not blind results**, because the fixes were made with those sentences in view.
 - Hands-free: woke for 20 of 20 calls and 0 of 20 other sentences, at two noise levels. This set was used while fixing a bug, so it is not blind.
 - **Opening and closing apps by name** (20 commands, two voices): all 40 understood in clean audio and 37 of 40 in noise. The 18 closing commands asked first, as designed. I wrote these sentences myself, so this is not a blind result.
 - **Typing into a named box** (16 commands, two voices): 30 of 32 right in clean audio and 24 of 32 in noise. Most misses are a misheard word in the text itself. I wrote these sentences too, and fixed two problems they showed, so this is not a blind result.
 - Loading the full list of installed apps did not change any earlier score.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 505 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. Moving the cursor and pressing keys in a real app was not.
+**Unit tests:** 534 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. Moving the cursor and pressing keys in a real app was not.
 
 Run it yourself:
 
@@ -151,7 +156,7 @@ Run it yourself:
 - Spoken replies, yes/no questions, timers and two-step commands
 
 **Known limits**
-- About a third of unseen wordings are not understood without help, even in clean audio
+- About one in five unseen wordings is still missed or misread, even in clean audio, and about a quarter need a "yes" first
 - It mishears some names, such as "GitHub" and "Goa", more often in noise
 - English only. Hindi words mixed into a command usually break it
 - No conversation or general questions. It only does what is on its list

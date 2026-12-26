@@ -160,5 +160,10 @@ Append-only log of machine-affecting commands (written before execution).
 - **Command:** `get_embedding_model("embeddinggemma-300m", "q4", cache_root="models")` from the installed `moonshine-voice`
 - **Touches:** `models\` in this clone only (gitignored). About 200 MB from `download.moonshine.ai`.
 - **Risk:** low
-- **Result:** see `docs/PROGRESS.md`, T11.
+- **Result:** Downloaded `model_q4.ort` (197,683,216 bytes) and `tokenizer.bin` (2,578,500 bytes).
 - **Undo:** Delete `models\download.moonshine.ai\model\embeddinggemma-300m` (only after `YES DELETE`).
+
+## 2026-12-26 11:05 | T11 | Correction: wrong times in earlier entries
+- **Why:** Some times written on 2026-12-26 were estimates and later than the real clock.
+- **Correct times:** T09 test windows: before 10:09. T10 `.venv`: 10:11. T10 test window: before 10:21. T11 model download: 10:41. (From file and commit times.)
+- **Risk:** none

@@ -135,3 +135,21 @@
 ## 2026-12-26 | T10 | Check while typing and after
 - **Choice:** Refuse password boxes and terminals. Stop if another window comes to the front. Read the box afterwards, and stop before pressing Enter if the text is not there.
 - **Why:** Keys go wherever the cursor is. A pop-up in the middle of a sentence would receive the rest of it.
+
+## 2026-12-26 | T11 | A model that compares meanings, not one that writes commands
+- **Choice:** EmbeddingGemma 300M (4-bit, 200 MB) through the installed `moonshine-voice`. It is asked only when the fixed phrases fail, and it can only point at a known example.
+- **Why:** It cannot invent an action, needs no new package and runs on the CPU. Needle 3 (35 MB) writes commands itself, and an independent test found 61% of its high-confidence answers wrong.
+- **Result:** Blind test 3, same code: 67 of 100 commands understood without it, 79 with it. No reaction to ordinary talk. The pass mark was set before the test.
+- **Trade-off:** About 335 MB of memory. It does not pick out names or text, so rules do that.
+
+## 2026-12-26 | T11 | Rules stop "don't" before the model
+- **Choice:** Sentences with words like "don't", "not" or "never" never reach the model.
+- **Why:** Meaning scores ignore negation. "Don't lock the computer" scored 0.91 for "lock computer".
+
+## 2026-12-26 | T11 | Teach it what Ultron cannot do
+- **Choice:** Compare every sentence with ordinary talk and impossible requests as well ("turn off the lights"). A command must clearly beat them.
+- **Why:** Without those, the nearest thing Ultron can do always wins, however far away it is.
+
+## 2026-12-26 | T11 | Never do half of a sentence
+- **Choice:** Sentences with "and" or "then" are only accepted when every part is understood.
+- **Why:** In blind test 3, a question about the date and the battery was answered with only the battery, without saying so.

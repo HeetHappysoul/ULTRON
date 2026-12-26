@@ -90,3 +90,11 @@
 - Fixed while testing: "... in the search box please" typed the whole sentence, and a misheard "write" could offer to press Enter alone.
 - `ruff check .` clean and `pytest` 505 passed. All earlier voice scores unchanged.
 - Typing into a real app was not run by the agent.
+
+## 2026-12-26 | T11 — Match new wordings by meaning
+- Created branch `task/T11-meaning-match` from `task/T10-type-into-box`. T08 to T11 are not merged.
+- Added `meaning.py`, the `match_meaning` setting and `python -m ultron --get-model`. Ultron works without the model too.
+- Blind set 3 (75 sentences by a separate agent) was run once on tag `voice-freeze-3`, with and without the model: 79 and 67 of 100 commands understood in clean audio, 71 and 61 in noise. Reactions to ordinary talk: 0.
+- Fixed after that test: "hide everything and show me the desktop" ran twice, half-answered questions, commands followed by a reason, "mute, no", and "write down ...".
+- `ruff check .` clean and `pytest` 534 passed.
+- Not run by the agent: microphone, speaker and `--live`.

@@ -1,0 +1,572 @@
+[
+ {
+  "say": "could you pull up chrome for me",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "chrome"
+   }
+  ]
+ },
+ {
+  "say": "i need the calculator",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "calculator"
+   }
+  ]
+ },
+ {
+  "say": "hey ultron fire up vs code",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "vscode"
+   }
+  ]
+ },
+ {
+  "say": "kindly shut down the notepad",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "notepad"
+   }
+  ]
+ },
+ {
+  "say": "i'm done with brave, get rid of it",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "brave"
+   }
+  ]
+ },
+ {
+  "say": "let me get into my files, open file explorer",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "explorer"
+   }
+  ]
+ },
+ {
+  "say": "can you start paint, i want to doodle something",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Paint"
+   }
+  ]
+ },
+ {
+  "say": "take me to settings",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Settings"
+   }
+  ]
+ },
+ {
+  "say": "ultron turn on the camera app",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Camera"
+   }
+  ]
+ },
+ {
+  "say": "obsidian please",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Obsidian"
+   }
+  ]
+ },
+ {
+  "say": "you can close microsoft edge now",
+  "expect": [
+   {
+    "action": "close_app",
+    "app": "Microsoft Edge"
+   }
+  ]
+ },
+ {
+  "say": "bring up task manager, something is eating my memory",
+  "expect": [
+   {
+    "action": "open_app",
+    "app": "Task Manager"
+   }
+  ]
+ },
+ {
+  "say": "put youtube on for me",
+  "expect": [
+   {
+    "action": "open_site",
+    "site": "youtube"
+   }
+  ]
+ },
+ {
+  "say": "i want to check my gmail",
+  "expect": [
+   {
+    "action": "open_site",
+    "site": "gmail"
+   }
+  ]
+ },
+ {
+  "say": "ultron go to github",
+  "expect": [
+   {
+    "action": "open_site",
+    "site": "github"
+   }
+  ]
+ },
+ {
+  "say": "look up how to make paneer butter masala",
+  "expect": [
+   {
+    "action": "web_search",
+    "query": "how to make paneer butter masala"
+   }
+  ]
+ },
+ {
+  "say": "can you find me videos of street magic on youtube",
+  "expect": [
+   {
+    "action": "search_youtube",
+    "query": "street magic"
+   }
+  ]
+ },
+ {
+  "say": "google the population of iceland",
+  "expect": [
+   {
+    "action": "web_search",
+    "query": "the population of iceland"
+   }
+  ]
+ },
+ {
+  "say": "type i will be there in ten minutes",
+  "expect": [
+   {
+    "action": "type_text",
+    "text": "i will be there in ten minutes"
+   }
+  ]
+ },
+ {
+  "say": "write down thank you for your patience",
+  "expect": [
+   {
+    "action": "type_text",
+    "text": "thank you for your patience"
+   }
+  ]
+ },
+ {
+  "say": "in the search box type wireless mouse",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "wireless mouse",
+    "box": "search"
+   }
+  ]
+ },
+ {
+  "say": "put quarterly report into the subject box",
+  "expect": [
+   {
+    "action": "type_in_box",
+    "text": "quarterly report",
+    "box": "subject"
+   }
+  ]
+ },
+ {
+  "say": "give me a fresh tab and then search for cheap flights to delhi",
+  "expect": [
+   {
+    "action": "new_tab"
+   },
+   {
+    "action": "web_search",
+    "query": "cheap flights to delhi"
+   }
+  ]
+ },
+ {
+  "say": "get rid of this tab",
+  "expect": [
+   {
+    "action": "close_tab"
+   }
+  ]
+ },
+ {
+  "say": "it's too loud, bring it down a bit",
+  "expect": [
+   {
+    "action": "volume",
+    "change": "down"
+   }
+  ]
+ },
+ {
+  "say": "hey ultron i can barely hear this, crank it up",
+  "expect": [
+   {
+    "action": "volume",
+    "change": "up"
+   }
+  ]
+ },
+ {
+  "say": "mute the sound please",
+  "expect": [
+   {
+    "action": "volume",
+    "change": "mute"
+   }
+  ]
+ },
+ {
+  "say": "pause the song for a second",
+  "expect": [
+   {
+    "action": "media",
+    "control": "play_pause"
+   }
+  ]
+ },
+ {
+  "say": "skip this track",
+  "expect": [
+   {
+    "action": "media",
+    "control": "next"
+   }
+  ]
+ },
+ {
+  "say": "go back to the previous song",
+  "expect": [
+   {
+    "action": "media",
+    "control": "previous"
+   }
+  ]
+ },
+ {
+  "say": "stop the music",
+  "expect": [
+   {
+    "action": "media",
+    "control": "stop"
+   }
+  ]
+ },
+ {
+  "say": "take the page up please",
+  "expect": [
+   {
+    "action": "scroll",
+    "direction": "up"
+   }
+  ]
+ },
+ {
+  "say": "minimize this window",
+  "expect": [
+   {
+    "action": "window",
+    "command": "minimize"
+   }
+  ]
+ },
+ {
+  "say": "make this window full size",
+  "expect": [
+   {
+    "action": "window",
+    "command": "maximize"
+   }
+  ]
+ },
+ {
+  "say": "hide everything and show me the desktop",
+  "expect": [
+   {
+    "action": "window",
+    "command": "show_desktop"
+   }
+  ]
+ },
+ {
+  "say": "switch to the other window",
+  "expect": [
+   {
+    "action": "window",
+    "command": "switch"
+   }
+  ]
+ },
+ {
+  "say": "select everything and then copy it",
+  "expect": [
+   {
+    "action": "edit",
+    "command": "select_all"
+   },
+   {
+    "action": "edit",
+    "command": "copy"
+   }
+  ]
+ },
+ {
+  "say": "paste it here and save the file",
+  "expect": [
+   {
+    "action": "edit",
+    "command": "paste"
+   },
+   {
+    "action": "edit",
+    "command": "save"
+   }
+  ]
+ },
+ {
+  "say": "oops, undo that",
+  "expect": [
+   {
+    "action": "edit",
+    "command": "undo"
+   }
+  ]
+ },
+ {
+  "say": "actually redo it",
+  "expect": [
+   {
+    "action": "edit",
+    "command": "redo"
+   }
+  ]
+ },
+ {
+  "say": "ultron lock my laptop, i'm stepping out",
+  "expect": [
+   {
+    "action": "lock_pc"
+   }
+  ]
+ },
+ {
+  "say": "what's the time right now",
+  "expect": [
+   {
+    "action": "tell",
+    "topic": "time"
+   }
+  ]
+ },
+ {
+  "say": "which date is it today and how much battery is left",
+  "expect": [
+   {
+    "action": "tell",
+    "topic": "date"
+   },
+   {
+    "action": "tell",
+    "topic": "battery"
+   }
+  ]
+ },
+ {
+  "say": "remind me in twenty minutes to drink water",
+  "expect": [
+   {
+    "action": "set_timer",
+    "seconds": "1200",
+    "label": "drink water"
+   }
+  ]
+ },
+ {
+  "say": "hey ultron set a timer for five minutes and open notepad",
+  "expect": [
+   {
+    "action": "set_timer",
+    "seconds": "300"
+   },
+   {
+    "action": "open_app",
+    "app": "notepad"
+   }
+  ]
+ },
+ {
+  "say": "how much time is left on the timer",
+  "expect": [
+   {
+    "action": "tell",
+    "topic": "timer"
+   }
+  ]
+ },
+ {
+  "say": "cancel the timer, i don't need it anymore",
+  "expect": [
+   {
+    "action": "cancel_timer"
+   }
+  ]
+ },
+ {
+  "say": "what all can you do",
+  "expect": [
+   {
+    "action": "help"
+   }
+  ]
+ },
+ {
+  "say": "sorry, say that once more",
+  "expect": [
+   {
+    "action": "repeat"
+   }
+  ]
+ },
+ {
+  "say": "scroll down and then take a screenshot",
+  "expect": [
+   {
+    "action": "scroll",
+    "direction": "down"
+   },
+   {
+    "action": "screenshot"
+   }
+  ]
+ },
+ {
+  "say": "my cousin is going to open a bakery next month",
+  "expect": []
+ },
+ {
+  "say": "the shop was closed when we reached there",
+  "expect": []
+ },
+ {
+  "say": "the volume of a sphere depends on its radius",
+  "expect": []
+ },
+ {
+  "say": "i spent the whole day staring at a screen and my eyes hurt",
+  "expect": []
+ },
+ {
+  "say": "chrome plating on that bike looks really nice",
+  "expect": []
+ },
+ {
+  "say": "she is very brave for doing that alone",
+  "expect": []
+ },
+ {
+  "say": "we should keep an open mind about the new manager",
+  "expect": []
+ },
+ {
+  "say": "the timer on our old oven never worked properly",
+  "expect": []
+ },
+ {
+  "say": "i left my camera at my uncle's place last weekend",
+  "expect": []
+ },
+ {
+  "say": "he wants to paint the bedroom blue this summer",
+  "expect": []
+ },
+ {
+  "say": "that was a close match yesterday",
+  "expect": []
+ },
+ {
+  "say": "what did you think of the movie last night",
+  "expect": []
+ },
+ {
+  "say": "i think we will have rice for dinner tonight",
+  "expect": []
+ },
+ {
+  "say": "the weather has been so strange this week",
+  "expect": []
+ },
+ {
+  "say": "my notepad is somewhere under all these books",
+  "expect": []
+ },
+ {
+  "say": "order me a large pizza from the nearby place",
+  "expect": []
+ },
+ {
+  "say": "book a cab to the airport for tomorrow morning",
+  "expect": []
+ },
+ {
+  "say": "can you turn off the ceiling fan",
+  "expect": []
+ },
+ {
+  "say": "send fifty rupees to my friend",
+  "expect": []
+ },
+ {
+  "say": "water the plants on the balcony",
+  "expect": []
+ },
+ {
+  "say": "don't close chrome, i still need it",
+  "expect": []
+ },
+ {
+  "say": "open the calculator, no wait, leave it",
+  "expect": []
+ },
+ {
+  "say": "please do not lock the computer",
+  "expect": []
+ },
+ {
+  "say": "set a timer for ten minutes, actually never mind",
+  "expect": []
+ },
+ {
+  "say": "i was going to say mute it but forget that",
+  "expect": []
+ }
+]

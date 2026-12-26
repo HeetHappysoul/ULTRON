@@ -411,7 +411,7 @@ _NEGATIVE = frozenset(
 )
 _TAKEN_BACK_RE = re.compile(
     r" (?:never ?mind|cancel that|forget it|dont do that|leave it|scratch that|"
-    r"(?:actually|oh|wait) no)$| (?:actually|wait) no "
+    r"(?:actually |oh |wait )?no(?: dont)?)$| (?:actually|wait) no "
 )
 _OPEN_RE = re.compile(r"^(open up|open|launch|start|run|go to|visit) (.+)$")
 # Looser wordings count only when an exact known name follows: "I need the calculator"
@@ -458,7 +458,7 @@ _BOX_RES = (
 _REASON_RE = re.compile(r" (?:because|cause|so that|so i|i want|i need|i have) .+$")
 # Politeness and small talk around a command, removed before matching.
 _LEAD_RE = re.compile(
-    r"^(?:kindly|sorry|oops|oh|so|well|alright|just|hi|hello|quickly|bhai|yaar|"
+    r"^(?:kindly|sorry|oops|oh|actually|so|well|alright|just|hi|hello|quickly|bhai|yaar|"
     r"i want you to|i need you to|i would like you to|id like you to|will you|"
     r"can you|could you|would you|please) "
 )
@@ -473,6 +473,8 @@ _JOIN_RE = re.compile(
     r"[\s,;.!?]+(?:and\s+then|and|then)\s+|[,;.!?]+\s+", re.IGNORECASE
 )
 _AND_RE = re.compile(r"\b(?:and|then)\b", re.IGNORECASE)
+_CLAUSE_RE = re.compile(r"[,.;!?]+\s+")
+_WRITE_DOWN_RE = re.compile(r"^(?:write|note)\s+down\s+(.+)$", re.IGNORECASE)
 _TIMER_RES = (
     re.compile(
         r"^(?:(?:set|start|create|make|put|give|get|run) )?(?:me )?(?:a |an |another |the )?"
@@ -666,7 +668,13 @@ class Understander:
         if result is None:
             result = self._explain(norm)
         if result.status == "unknown" and not result.rule:
-            result = self._by_meaning(norm) or self._meaning_joined(text) or result
+            result = (
+                self._meaning_joined(text)
+                or self._one_clause(text)
+                or self._by_meaning(norm)
+                or self._bare_name(norm)
+                or result
+            )
         if result.status == "ok" and any(_always_ask(a) for a in result.actions):
             return Understanding("ask", result.actions, result.rule)
         return result
@@ -681,6 +689,17 @@ class Understander:
         boxed = self._in_box(text)
         if boxed is not None:
             return boxed
+
+        noted = _WRITE_DOWN_RE.match(strip_leading_fillers(text).strip().rstrip(". "))
+        if noted:
+            action = safe_parse({"action": "type_text", "text": noted[1]})
+            return self._from_router(action, "write down <text>")
+
+        if norm.startswith(("cancel ", "stop ")):
+            # "Cancel the timer, I don't need it" is a command, not a second thought.
+            first = _CLAUSE_RE.split(strip_leading_fillers(text))[0]
+            if first != text and _canon(_tidy(normalize(first))) in self._phrases:
+                return self._one_clause(text)
 
         routed = self._router.route(text)
         if routed.action is not None:
@@ -829,8 +848,11 @@ class Understander:
                 if part.status == "refused":
                     return part
             actions = left.actions + right.actions
-            if left.actions == right.actions and not _AND_RE.search(join[0]):
-                actions = left.actions  # "It's too quiet. Turn it up." is one wish.
+            same_words = normalize(left_text) == normalize(right_text)
+            if left.actions == right.actions and not same_words:
+                # "Hide everything and show the desktop" is one wish in two ways. Running
+                # it twice would undo it. "New tab and new tab" really means two.
+                actions = left.actions
             if len(actions) > _MAX_STEPS:
                 return Understanding("unknown", rule="too many steps")
             status = "ask" if "ask" in (left.status, right.status) else "ok"
@@ -903,6 +925,8 @@ class Understander:
         Always asks, because a sentence that contains a command may be just talk.
         """
         words = phrase.split()
+        if "and" in words or "then" in words:
+            return None  # Two wishes. Doing only one of them would be wrong.
         for size in range(len(words) - 1, 1, -1):
             for part in (" ".join(words[-size:]), " ".join(words[:size])):
                 action = self._phrases.get(part)
@@ -936,6 +960,7 @@ class Understander:
         if (
             self._meaning is None
             or not 2 <= len(words) <= _MEANING_MAX_WORDS
+            or _AND_RE.search(said)  # Never answer half of a question in silence.
             or (_NEGATIVE | _NEVER_GUESS) & set(words)
         ):
             return None
@@ -966,6 +991,8 @@ class Understander:
         """Two commands joined by "and", where one of them needs the meaning model."""
         text = strip_leading_fillers(text)
         for join in _JOIN_RE.finditer(text):
+            if not _AND_RE.search(join[0]):
+                continue  # "I'm done with Brave. Get rid of it." is one wish.
             parts = []
             for piece in (text[: join.start()], text[join.end() :]):
                 part = self._part(piece, close=True) or self._by_meaning(
@@ -978,8 +1005,36 @@ class Understander:
                 left, right = parts
                 actions = left.actions + right.actions
                 if len(actions) <= _MAX_STEPS:
-                    return Understanding("ask", actions, f"{left.rule} + {right.rule}")
+                    unsure = "ask" in (left.status, right.status)
+                    status = "ask" if unsure else "ok"
+                    return Understanding(status, actions, f"{left.rule} + {right.rule}")
         return None
+
+    def _one_clause(self, text: str) -> Understanding | None:
+        """Catch a command with a reason: "bring up Paint, I want to draw". Asks."""
+        clauses = [
+            c for c in _CLAUSE_RE.split(strip_leading_fillers(text)) if c.strip()
+        ]
+        if len(clauses) != 2:
+            return None
+        found = [self._part(clause, close=False) for clause in clauses]
+        if (found[0] is None) == (found[1] is None):
+            return None
+        command = found[0] or found[1]
+        other = normalize(clauses[1] if found[0] else clauses[0]).split()
+        if command is None or command.status == "refused":
+            return command
+        if (len(other) <= 3 and _NEGATIVE & set(other)) or other[:1] in (
+            ["no"],
+            ["wait"],
+        ):
+            return Understanding("refused", rule="taken back")
+        return Understanding("ask", command.actions, f"{command.rule}, with a reason")
+
+    def _bare_name(self, norm: str) -> Understanding | None:
+        """Only a name, as in "Obsidian please"."""
+        action = {**self._installed, **self._names}.get(_tidy(norm))
+        return Understanding("ask", (action,), "just a name") if action else None
 
     def _mask_name(self, said: str) -> tuple[Action | None, str]:
         """Swap one known app or site name for "the app", so all apps look alike."""

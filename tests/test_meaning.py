@@ -119,3 +119,12 @@ def test_missing_model_is_not_an_error(
     monkeypatch.chdir(tmp_path)
     assert app.load_meaning(CONFIG) is None
     assert "--get-model" in capsys.readouterr().out
+
+
+def test_half_of_a_sentence_is_never_the_whole_answer(ultron: Understander) -> None:
+    both = ultron.understand("make obsidian go away and how much battery is left")
+    assert [str(a.kind) for a in both.actions] == ["close_app", "tell"]
+    unclear = ultron.understand("water the plants and how much battery is left")
+    assert unclear.actions == ()
+    one_wish = ultron.understand("i am done with brave. get rid of it.")
+    assert [a.to_dict() for a in one_wish.actions] == [{"action": "close_app", "app": "brave"}]
