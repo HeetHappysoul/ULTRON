@@ -203,3 +203,7 @@
 - Corrected: Esc was already checked live by the human before T18 was merged. The README still listed it as tested only by code.
 - Corrected: who wrote what. Gemini built T00 to T07, and Claude the code from T08 on.
 - No code changed.
+
+## 2026-12-27 | T19 to T21 merged
+- Merged into `main` after `APPROVED T21`.
+- Still open: the checks under "Needs hardware check" in `docs/HANDOFF.md`, and the demo recording.

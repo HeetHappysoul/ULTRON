@@ -1,10 +1,10 @@
 # Handoff
 
-- **Current task:** T21 — click things on the screen by name
-- **Branch:** `task/T21-click-by-name` (from `task/T20-glow-bar`, which includes T19)
-- **Done:** Code, tests and checks on real windows. Stress-tested for speed. 788 tests pass. T00 to T18 are on `main`.
-- **Exact next step:** Human tries it live, then `APPROVED T21`, which covers T19 and T20 too.
-- **Waiting on:** That live try. After it, the human records a 30 to 60 second demo for the README.
+- **Current task:** none. T00 to T21 are on `main`
+- **Branch:** `main`
+- **Done:** Code, tests and checks on real windows. Stress-tested for speed. 788 tests pass. Merged after `APPROVED T21`, which covers T19 and T20.
+- **Exact next step:** Human records a 30 to 60 second demo for the README.
+- **Waiting on:** That recording, and the live checks below.
 - **Open questions:** Why closing Notepad with two windows failed once. Only one session should work on this repository at a time.
 - **Updated:** 2026-12-27 +05:30
 
