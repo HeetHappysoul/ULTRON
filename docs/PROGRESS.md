@@ -196,3 +196,10 @@
 - Unchanged: 367 older sentences, blind set 4 (72 and 67 of 100), the human's recordings 30 of 30, browser 26 of 26, Calculator and File Explorer 7 of 7.
 - `ruff check .` clean and `pytest` 788 passed. No new packages.
 - Needs hardware check: looking while talking, with a real key press and microphone.
+
+## 2026-12-27 | T21 — README brought up to date
+- "How it works" rewritten in the README: listening, understanding, checking, and how clicking finds things. The diagram now includes the meaning model and reading the screen while talking.
+- Corrected: the frozen window was still blocking after 45 seconds, when the test was stopped. The entry above said "over a minute", which was not measured.
+- Corrected: Esc was already checked live by the human before T18 was merged. The README still listed it as tested only by code.
+- Corrected: who wrote what. Gemini built T00 to T07, and Claude the code from T08 on.
+- No code changed.

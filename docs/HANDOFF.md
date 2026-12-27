@@ -6,7 +6,7 @@
 - **Exact next step:** Human tries it live, then `APPROVED T21`, which covers T19 and T20 too.
 - **Waiting on:** That live try. After it, the human records a 30 to 60 second demo for the README.
 - **Open questions:** Why closing Notepad with two windows failed once. Only one session should work on this repository at a time.
-- **Updated:** 2026-12-26 +05:30
+- **Updated:** 2026-12-27 +05:30
 
 ## Needs hardware check
 1. `.venv\Scripts\python -m ultron --live`: hold F8 and speak at once, without waiting. Nothing should be cut off.

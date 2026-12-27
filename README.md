@@ -1,6 +1,6 @@
 # ULTRON
 
-A Windows 11 desktop assistant in Python that turns plain-English commands into safe, checked desktop actions. It is for people who want voice control of their PC without sending audio to a cloud service.
+An offline voice assistant for Windows 11, written in Python. It opens and closes apps, types into the box you name, clicks things on the screen by name, searches the web, and controls sound, windows and timers. Your voice is turned into text on your own PC, never in the cloud, and every command is checked before it acts.
 
 **Status: working prototype.** You can talk to it: hold a key, or say "Ultron", and it acts and answers out loud. It has been used live with a real microphone by one Indian English speaker (see [What works and what doesn't](#what-works-and-what-doesnt)).
 
@@ -39,22 +39,39 @@ don't open chrome                              Ultron: Okay, I won't do anything
 
 ## Why I built it
 
-A program that presses keys for you can do real damage if it mishears a command or acts on the wrong window. ULTRON treats that as the main problem: every command must match a known rule, pass strict validation and become a visible plan before anything runs. The speech step is designed to run on the CPU, which leaves the GPU free for local AI models later.
+A program that presses keys for you can do real damage if it mishears a command or acts on the wrong window. ULTRON treats that as the main problem: every command must match a known rule, pass strict validation and become a visible plan before anything runs. Everything runs on the CPU, so it needs no graphics card, no account and no API key.
 
 ## How it works
 
 ```mermaid
-flowchart LR
-    K[Hold a key and speak] --> S[Moonshine speech-to-text, on the CPU]
-    H["Hands-free: starts with 'Ultron'"] --> S
-    S --> U{Understand}
-    U -->|clear| P[Step-by-step plan]
-    U -->|risky or unsure| Q[Ask yes or no] --> P
-    U -->|no match or taken back| N[Do nothing]
-    P --> D[Practice mode: say the plan]
-    P --> G[Safety checks] --> W[Windows]
-    W --> V[Spoken reply]
+flowchart TD
+    K[Hold F8 and speak] --> S[Speech to text: Moonshine, on the CPU]
+    H["Hands-free: say 'Ultron'"] --> S
+    K -. while you talk .-> L[Read the names on the screen]
+    S --> R{Known wording?}
+    R -->|yes| A[An action from a fixed list]
+    R -->|no| M[Small offline model finds the closest known command]
+    R -->|"ordinary talk, or 'don't'"| N[Do nothing]
+    M --> Q[Ask yes or no]
+    M -->|nothing close| N
+    A -->|risky or unsure| Q
+    A -->|safe| P[Plan of small steps]
+    Q -->|yes| P
+    P --> D[Practice mode: only say the plan]
+    P --> G[Check before each step]
+    L -.-> G
+    G --> W[Act in Windows]
+    W --> V[Check the result and reply]
 ```
+
+1. **Listen.** Holding F8 mutes the PC and records. In hands-free mode, Ultron acts only on speech with its name in it, or on the answer to its own question.
+2. **Turn speech into text.** Moonshine does this on the CPU. If the sentence makes no sense, Ultron listens to the same recording once more with your app names as hints.
+3. **Understand.** Fixed rules come first, so the same words always do the same thing. If no rule fits, EmbeddingGemma, a small offline model, finds the known command with the closest meaning. It writes nothing and cannot invent a command, and anything it suggests that would act needs a "yes".
+4. **Plan.** The result must be one of a fixed list of actions with valid details. It becomes small steps, such as "open Notepad, wait until it is in front, type".
+5. **Check, then act.** Esc is checked before every step. Typing stops if another window comes to the front, and nothing is typed, pasted or clicked in a terminal.
+6. **Check the result.** After typing, Ultron reads the text back if the app allows it. An app that refuses to close is reported as still open. Then it answers out loud and on the bar.
+
+**How clicking works.** Windows keeps a list of the names of buttons, links and files for screen readers, called UI Automation. Ultron asks for that list and matches the name you said, so there are no screenshots and no picture model. It starts reading when you press F8, so the list is usually ready when you let go. If several things match, each gets a number to say. Just before clicking, it looks the thing up again and makes sure nothing covers it.
 
 | File | Job |
 |---|---|
@@ -180,11 +197,11 @@ The blind sentences were written by a separate AI agent that had not seen the co
 
 | | Before | After |
 |---|---|---|
-| Window in front is frozen | stuck for over a minute | says so in 0.3 s |
+| Window in front is frozen | still stuck after 45 s, when I stopped it | says so in 0.3 s |
 | "Show numbers" with 1,500 links on screen | 5.4 s | 0.35 s |
 | Click on a page with 12,000 links and buttons | 0.72 s | 0.08 s, because it looks while you talk |
 | Name is not on the screen, nothing loading | 2.0 s | 0.4 s |
-| An app that will not close | 5 s | about 2 s, or at once if it shows a question |
+| An app that will not close | 5 s | about 2 s, or at once if it opens a question window |
 
 About 7,500 random and scrambled sentences on a pretend desktop caused no crash. They did find that "Yes" was only checked when it was a real button, so a website's own "Yes" could have confirmed a delete. That is fixed. After 180 rounds of listening, looking and numbering, memory use was flat.
 
@@ -203,13 +220,18 @@ Run it yourself:
 - Unsaved Notepad text was still there after closing Notepad by voice and opening it again
 - Opening YouTube and searching it in the same tab
 - Hands-free mode, in practice mode only
+- Stopping Ultron with Esc
 
 **Checked on real windows with recordings or typed commands**
 - Typing into named boxes, refusing password boxes, switching between open apps, and scrolling and closing tabs in a browser
-- Clicking by name and by number, in a browser, Calculator and File Explorer. Not yet with a live microphone
+- Clicking by name and by number, in a browser, Calculator and File Explorer
+- The on-screen bar, the dark screen edge, and typing after a fix for garbled text
+- Muting the PC's sound on the real speaker
+
+The last three have not been tried with a live microphone since they were finished.
 
 **Checked only by automated tests**
-- Pressing Esc in the middle of a command, and hands-free mode with `--live`
+- Hands-free mode with `--live`, and reading the screen while you talk with a real key press
 
 **Known limits**
 - About one in five unseen wordings is still missed or misread, even in clean audio, and about a quarter need a "yes" first
@@ -224,10 +246,10 @@ Run it yourself:
 
 ## How I use AI on this project
 
-AI tools write much of this code, under rules I enforce. [AGENTS.md](AGENTS.md) is the rulebook:
+AI tools write most of this code, under rules I enforce. [AGENTS.md](AGENTS.md) is the rulebook:
 
-- **Gemini** builds one small task at a time on its own branch.
-- **Claude** reviews the work. It also drafted this README.
+- **Gemini** built the first part (T00 to T07), one small task at a time on its own branch. **Claude** reviewed it.
+- **Claude** has written the code from T08 on: the assistant itself, the voice tests and clicking. It also drafted this README.
 - **I** choose the tasks, run the live tests on my PC and decide what gets merged.
 
 Tests and lint must pass before a task is pushed, and decisions are written down in `docs/`.

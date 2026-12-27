@@ -327,7 +327,7 @@
 
 ## 2026-12-26 | T21 | Ask a window if it is alive before reading it
 - **Choice:** Send an empty message and give it 0.3 seconds.
-- **Why:** Reading a frozen window blocked Ultron for over a minute, and Esc could not help.
+- **Why:** Reading a frozen window was still blocking Ultron after 45 seconds, and Esc could not help.
 
 ## 2026-12-26 | T21 | Models are loaded one after the other
 - **Choice:** Keep start-up at about 2.3 seconds.

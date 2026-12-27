@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ultron"
 version = "0.0.1"
-description = "Modular local desktop assistant in Python"
+description = "Offline voice assistant for Windows 11 that checks every command before it acts"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
