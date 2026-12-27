@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+import re
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ from ultron.apps import AppCatalog, InstalledApp, WindowInfo, spoken
 from ultron.bar import NUMBERS_S, Mark
 from ultron.boxes import TextBox, is_search_box, pick_boxes
 from ultron.config import Config, load_config
-from ultron.router import RuleRouter
+from ultron.router import RuleRouter, normalize
 from ultron.targets import (
     MAX_NUMBERS,
     Target,
@@ -121,6 +122,13 @@ class SwitchToApp:
 
 
 @dataclass(frozen=True)
+class FrontOrOpen:
+    """Use this app if it is in front. If not, open it, so old notes are left alone."""
+
+    app: InstalledApp
+
+
+@dataclass(frozen=True)
 class CloseApp:
     """Ask every window of this app to close, then check that they did."""
 
@@ -184,6 +192,7 @@ Step = (
     | WaitForApp
     | CloseApp
     | SwitchToApp
+    | FrontOrOpen
     | TypeInBox
     | SearchHere
 )
@@ -217,6 +226,21 @@ _ALIKE_WAIT_S = 0.6  # Give the right name this long before settling for a simil
 _FRESH_S = 10.0  # How long a look taken while the user was talking stays useful.
 _JUST_SEEN_S = 3.0  # Recent enough to count as the first look.
 _CLOSE_WAIT_S = 2.0
+_LOOK_AGAIN_S = 0.2  # Between two looks for a save question while an app closes.
+_NAME_QUESTION_S = 0.8  # How long to try to read a question that blocks a window.
+_CURSOR_WAIT_S = 1.0  # A new window is there before its text area can take letters.
+_SETTLE_S = 0.3  # Then it still loses letters for a moment, while it draws itself.
+_NEW_WINDOW_S = 0.8  # If the app was already in front, its new window comes later.
+
+# The buttons of "Do you want to save your changes?", in the words Ultron accepts.
+SAVE_BUTTONS = {
+    "save": frozenset(["save", "save all", "save changes"]),
+    "discard": frozenset(
+        ["dont save", "do not save", "dont save changes", "discard", "discard changes",
+         "close without saving"]
+    ),
+    "cancel": frozenset(["cancel", "keep editing"]),
+}
 _ZOOM_KEYS = {"in": ("ctrl", "="), "out": ("ctrl", "-"), "reset": ("ctrl", "0")}
 _NAVIGATE_KEYS = {
     "back": ("alt", "left"),
@@ -239,6 +263,12 @@ _SITE_SEARCH = {
     "github.com": "github.com/search?q=",
     "google.com": "www.google.com/search?q=",
 }
+
+
+def _file_name(title: str) -> str:
+    """"*notes.txt - Notepad" becomes "notes.txt"."""
+    name = re.split(r" [-\u2013\u2014] ", title.strip(" *\u25cf"))[0].strip()
+    return name if len(name) <= _MAX_BOX_NAME else f"{name[:_MAX_BOX_NAME].rstrip()}..."
 
 
 def resolve_app(name: str, config: Config, catalog: AppCatalog) -> InstalledApp | None:
@@ -286,7 +316,13 @@ def plan(
         return [RequireBrowser(), Hotkey(("ctrl", "w"))]
 
     if action.kind is ActionType.TYPE_TEXT:
-        return [RequireAnyWindow(), TypeText(action.args["text"])]
+        typing: list[Step] = [RequireAnyWindow(), TypeText(action.args["text"])]
+        if "app" not in action.args:
+            return typing
+        app = resolve_app(action.args["app"], config, catalog)
+        if app is None:
+            raise ExecError(f"app not allowed: {action.args['app']}")
+        return [FrontOrOpen(app), WaitForApp(app), *typing]
 
     if action.kind is ActionType.TYPE_IN_BOX:
         return [
@@ -465,6 +501,11 @@ class Executor:
         self._acted_at = -math.inf
         self._awake: dict[int, tuple[float, float]] = {}  # Window: first and last look.
         self._ahead: tuple[int, float, list[Target]] | None = None
+        self._front_before = 0  # The window in front when an app was started.
+        self._started_at = -math.inf
+        self._was_in_front = False  # This app was in front before it was started again.
+        self._new_window = False  # Nothing has been typed into it yet.
+        self._save_asked: tuple[InstalledApp, int, int] | None = None
 
     def window_count(self, name: str) -> int | None:
         """How many windows an app has open. None in practice mode or if unknown."""
@@ -484,51 +525,132 @@ class Executor:
             return ("failed", "closing a terminal is blocked")
         if not windows:
             return ("failed", "app is not open")
+        # One at a time, so that a question is always about the window in front.
+        asked, self._save_asked = self._save_asked, None
         for window in windows:
             if self._cancel_event.is_set():
                 return ("cancelled", "cancelled")
-            self._backend.close_window(window.handle)
-        left = len(windows)
-        waited_since = self._clock()
-        stuck = False
+            if not self._is_open(app, window.handle):
+                continue
+            waiting = asked is not None and asked[1] == window.handle
+            if not (waiting and self._asks_to_save(window.handle)):
+                self._backend.close_window(window.handle)
+            failure = self._wait_closed(app, window)
+            if failure is not None:
+                return failure
+        return ("failed", "app is still open") if self._backend.app_windows(app) else None
 
-        def _gone() -> bool:
-            nonlocal left, waited_since, stuck
-            still = self._backend.app_windows(app)
+    def _is_open(self, app: InstalledApp, handle: int) -> bool:
+        return any(window.handle == handle for window in self._backend.app_windows(app))
+
+    def _wait_closed(self, app: InstalledApp, window: WindowInfo) -> tuple[str, str] | None:
+        """Wait for one window to close, and notice if it asks about unsaved work."""
+        handle = window.handle
+        began = waited_since = looked_at = self._clock()
+        nudged = question = stuck = False
+        longest = self._config.executor.focus_timeout_s  # Even if it is busy saving.
+
+        def _over() -> bool:
+            nonlocal waited_since, looked_at, nudged, question, stuck
+            if not self._is_open(app, handle):
+                return True
             now = self._clock()
-            if len(still) != left:
-                left, waited_since = len(still), now
-            states = [self._backend.window_state(window.handle) for window in still]
-            if "busy" in states:
+            state = self._backend.window_state(handle)
+            if state == "busy":
                 waited_since = now  # Still working on it.
-            stuck = bool(still) and (
-                "asking" in states or now - waited_since >= _CLOSE_WAIT_S
-            )
-            return not still or stuck
+                return False
+            if now - looked_at >= _LOOK_AGAIN_S:
+                looked_at = now
+                if not nudged and self._backend.foreground_window() != handle:
+                    nudged = True  # A question may be hidden behind other windows.
+                    self._backend.bring_to_front(handle)
+                question = self._asks_to_save(handle)
+            limit = _NAME_QUESTION_S if state == "asking" else _CLOSE_WAIT_S
+            stuck = now - waited_since >= limit or now - began >= longest
+            return question or stuck
 
-        outcome = self._poll(_gone)
-        if stuck:
-            outcome = "focus timeout"
-        if outcome == "focus timeout":
-            remaining = self._backend.app_windows(app)
-            if remaining:  # Usually it is asking about unsaved work, maybe behind others.
-                self._backend.bring_to_front(remaining[0].handle)
+        outcome = self._poll(_over)
+        if outcome == "cancelled":
+            return ("cancelled", "cancelled")
+        if question:
+            front = self._backend.foreground_window()
+            self._save_asked = (app, handle, front)
+            # A question in a window of its own has a title that names no file.
+            title = self._backend.foreground_title() if front == handle else ""
+            return ("failed", f"asks to save: {_file_name(title)}")
+        if stuck or outcome is not None:
             return ("failed", "app is still open")
-        return ("cancelled", "cancelled") if outcome else None
+        return None
+
+    def _asks_to_save(self, handle: int) -> bool:
+        """True if "save your changes?" is open, in the window or in front of it."""
+        in_front = self._backend.foreground_window() == handle
+        if not in_front and self._backend.window_state(handle) != "asking":
+            return False
+        names = {normalize(target.name) for target in self._backend.targets()}
+        others = SAVE_BUTTONS["save"] | SAVE_BUTTONS["cancel"]
+        return bool(names & SAVE_BUTTONS["discard"]) and bool(names & others)
+
+    def answer_save(self, answer: str) -> tuple[str, str]:
+        """Press Save, Don't save or Cancel in the question that was found last.
+
+        Returns "done" with "closed" or "open", or what went wrong.
+        """
+        if self._save_asked is None:
+            return ("failed", "screen changed")
+        app, handle, front = self._save_asked
+        if self._cancel_event.is_set():
+            return ("cancelled", "cancelled")
+        if self._backend.foreground_window() != front or not self._asks_to_save(handle):
+            return ("failed", "screen changed")
+        fits = [
+            target
+            for target in self._backend.targets()
+            if normalize(target.name) in SAVE_BUTTONS[answer]
+        ]
+        if len(fits) != 1:
+            return ("failed", "screen changed")
+        failure = self._click_target(fits[0], "")
+        self._acted_at = clicked_at = self._clock()
+        if failure is not None:
+            return failure
+        if answer == "cancel":
+            self._save_asked = None
+            return ("done", "open")
+
+        def _settled() -> bool:
+            if not self._is_open(app, handle):
+                return True
+            # The next unsaved file may ask the same question in the same window.
+            later = self._clock() - clicked_at >= _LOOK_AGAIN_S * 2
+            return later and self._asks_to_save(handle)
+
+        self._poll(_settled, _CLOSE_WAIT_S)
+        return ("done", "open" if self._is_open(app, handle) else "closed")
 
     def _wait_foreground(self, expected_title: str) -> str | None:
         needle = expected_title.lower()
-        return self._poll(lambda: needle in self._backend.foreground_title().lower())
+        polls = 0
+
+        def _ready() -> bool:
+            nonlocal polls
+            polls += 1
+            if needle not in self._backend.foreground_title().lower():
+                return False
+            return self._is_new_window(first_look=polls == 1)
+
+        return self._poll(_ready)
 
     def _wait_for_app(self, app: InstalledApp) -> tuple[str, str] | None:
         """Wait for an app, and bring it forward if Windows opened it behind others."""
         seen_at: list[float] = []
-        nudges = 0
+        nudges = polls = 0
 
         def _ready() -> bool:
-            nonlocal nudges
+            nonlocal nudges, polls
+            polls += 1
             if self._backend.app_in_front(app):
-                return True
+                return self._is_new_window(first_look=polls == 1)
             windows = self._backend.app_windows(app)
             if not windows:
                 return False
@@ -545,7 +667,24 @@ class Executor:
         outcome = self._poll(_ready)
         if outcome is not None:
             return ("cancelled" if outcome == "cancelled" else "failed", outcome)
-        return None if self._backend.app_in_front(app) else ("failed", "app is behind")
+        if not self._backend.app_in_front(app):
+            return ("failed", "app is behind")
+        self._new_window = True
+        return None
+
+    def _started(self) -> None:
+        """Remember what was in front before an app opens its window."""
+        self._front_before = self._backend.foreground_window()
+        self._started_at = self._clock()
+
+    def _is_new_window(self, *, first_look: bool) -> bool:
+        """False while an older window of the same app may still be the one in front."""
+        if first_look:
+            self._was_in_front = self._backend.foreground_window() == self._front_before
+        same = self._was_in_front and (
+            self._backend.foreground_window() == self._front_before
+        )
+        return not same or self._clock() - self._started_at >= _NEW_WINDOW_S
 
     def _site_in_front(self) -> str:
         """The known site shown in the browser, such as "youtube.com", or ''."""
@@ -831,6 +970,11 @@ class Executor:
 
     def _type_and_check(self, text: str) -> tuple[str, str] | None:
         """Type where the cursor is, and never call garbled text done."""
+        if self._new_window:
+            # Letters sent too early are lost: "hello world" became "ello world".
+            self._new_window = False
+            self._poll(lambda: self._backend.focus_shows("") is not None, _CURSOR_WAIT_S)
+            self._sleep(_SETTLE_S)
         window = self._backend.foreground_window()
         failure = self._type_chunked(text, window)
         if failure is not None:
@@ -854,6 +998,7 @@ class Executor:
 
     def _run_step(self, step: Step) -> tuple[str, str] | None:
         if isinstance(step, Launch):
+            self._started()
             self._backend.launch(step.target)
             return None
         if isinstance(step, Hotkey):
@@ -867,9 +1012,17 @@ class Executor:
             self._backend.window(step.command)
             return None
         if isinstance(step, LaunchInstalled):
+            self._started()
             self._backend.launch_installed(step.app)
             return None
+        if isinstance(step, FrontOrOpen):
+            self._front_before = 0
+            if not self._backend.app_in_front(step.app):
+                self._started()
+                self._backend.launch_installed(step.app)
+            return None
         if isinstance(step, SwitchToApp):
+            self._front_before = 0
             windows = self._backend.app_windows(step.app)
             if windows:
                 self._backend.bring_to_front(windows[0].handle)
@@ -928,6 +1081,7 @@ class Executor:
                 return ("cancelled", "cancelled")
             if outcome is not None:
                 return ("failed", outcome)
+            self._new_window = True
             return None
         return ("failed", f"unsupported step: {type(step).__name__}")
 

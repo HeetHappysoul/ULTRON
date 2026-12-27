@@ -236,3 +236,12 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** med (the human asked for it)
 - **Result:** see docs/PROGRESS.md, T21.
 - **Undo:** The scripts close what they opened and delete their temporary files.
+
+## 2026-12-27 10:50 | T22 | Typing and closing tests in new Notepad windows
+- **Why:** In a live test, "open Notepad and write hello world" was not confirmed, and Notepad's save question was not noticed. Both must be reproduced.
+- **Command:** Temporary scripts open a new, empty Notepad window, type sample text into it, ask only that window to close, and answer its save question.
+- **Touches:** Only Notepad windows that did not exist before the script started and are empty. The human's own Notepad window and tabs are not typed into, clicked or closed. Tabs are counted before and after.
+- **Kill switch:** Every click and key press is refused unless the script's own window is in front. A real Esc stops it. Each script ends within a minute.
+- **Risk:** med (the human asked for fixes from this log)
+- **Result:** see docs/PROGRESS.md, T22.
+- **Undo:** The scripts close the windows they opened.

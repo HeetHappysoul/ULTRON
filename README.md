@@ -130,7 +130,7 @@ Esc stops the current action or speech. Ctrl+C quits. To use another talk key, c
 | Search | "Google best pizza in Mumbai", "search YouTube for lofi music". On YouTube, GitHub or Google, "search for ..." searches that site in the same tab |
 | Clicking | "click Sign in", "double click Downloads", "right click notes", "click the second link", "show numbers", then "seven" |
 | Moving around | "go back", "refresh", "next tab", "zoom in", "scroll to the top", "press Escape", "press Tab three times" |
-| Typing and editing | "type see you tomorrow", "type lofi music in the search box", "undo that", "select all", "save" |
+| Typing and editing | "type see you tomorrow", "type lofi music in the search box", "write how are you in Notepad", "undo that", "select all", "save" |
 | Sound and music | "turn it down", "mute", "next song", "pause the music" |
 | Windows and tabs | "minimize this window", "show the desktop", "snap this window to the left", "new tab", "scroll down" |
 | Timers | "set a timer for five minutes", "how long is left?" |
@@ -145,6 +145,7 @@ The full list is in [docs/DECISIONS.md](docs/DECISIONS.md).
 |---|---|---|
 | A near match runs only if it is safe | In testing, "delete everything" was close enough to "select everything" to run | Some correct commands need a "yes" first |
 | Closing an app always asks, and works like clicking X | Apps can still offer to save. In a test, a window that refused was reported as still open | Closing takes one more "yes" |
+| If an app asks to save, Ultron asks you | It says which text it is about and waits for "save", "don't save" or "cancel". A plain "yes" or "no" never throws text away | One question for every unsaved text |
 | The bar can never be clicked or take focus | If it took focus, dictated text would go into the bar | It is display only, with no buttons |
 | Typing into a named box is checked afterwards | Ultron reads the box to see that the text arrived. If not, it says so and does not press Enter | Some apps hide their text, so it can only say "please check" |
 | It never clicks Delete, Uninstall, Buy or Pay | One misheard word must not cost a file or money. Send, Remove, Sign out and Close ask first. A "Yes" in a delete question is refused too | You click those yourself. It judges by English names, so a button with a misleading name can get past it |
@@ -191,7 +192,7 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - These scores were measured while the computer voices still ended with a natural pause. The test now cuts that off, as a talk key does. Blind set 3 keeps its clean score with the fix (62 right) and drops to 28 without it. The noisy practice set fell from 36 to 31 of 38 on this harder test.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 788 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser. Clicking was tried on a test page in a real browser (26 of 26 checks, about 0.1 seconds each), and in Calculator and File Explorer (7 of 7).
+**Unit tests:** 825 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser. Clicking was tried on a test page in a real browser (26 of 26 checks, about 0.1 seconds each), and in Calculator and File Explorer (7 of 7).
 
 **Speed under stress**, measured on this laptop before and after fixing what the stress tests found:
 
@@ -221,6 +222,7 @@ Run it yourself:
 - Opening YouTube and searching it in the same tab
 - Hands-free mode, in practice mode only
 - Stopping Ultron with Esc
+- Clicking a button by name (27 December). The same try showed that Ultron missed Notepad's save question and lost the first letter in a new window. Both are fixed, but not yet tried again live
 
 **Checked on real windows with recordings or typed commands**
 - Typing into named boxes, refusing password boxes, switching between open apps, and scrolling and closing tabs in a browser
@@ -228,7 +230,7 @@ Run it yourself:
 - The on-screen bar, the dark screen edge, and typing after a fix for garbled text
 - Muting the PC's sound on the real speaker
 
-The last three have not been tried with a live microphone since they were finished.
+Most of this has not been tried with a live microphone since it was finished.
 
 **Checked only by automated tests**
 - Hands-free mode with `--live`, and reading the screen while you talk with a real key press

@@ -76,7 +76,10 @@ _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
     ActionType.CLOSE_APP: (_ArgSpec("app", required=True, min_len=1, max_len=64),),
     ActionType.NEW_TAB: (),
     ActionType.CLOSE_TAB: (),
-    ActionType.TYPE_TEXT: (_ArgSpec("text", required=True, min_len=1, max_len=500),),
+    ActionType.TYPE_TEXT: (
+        _ArgSpec("text", required=True, min_len=1, max_len=500),
+        _ArgSpec("app", required=False, max_len=64),
+    ),
     ActionType.TYPE_IN_BOX: (
         _ArgSpec("text", required=True, min_len=1, max_len=500),
         _ArgSpec("box", required=False, max_len=64),

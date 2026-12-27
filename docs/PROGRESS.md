@@ -207,3 +207,15 @@
 ## 2026-12-27 | T19 to T21 merged
 - Merged into `main` after `APPROVED T21`.
 - Still open: the checks under "Needs hardware check" in `docs/HANDOFF.md`, and the demo recording.
+
+## 2026-12-27 | T22 — The save question, and fixes from a live test
+- Created branch `task/T22-save-question` from `main`.
+- Live, by the human: clicking "Don't save" by name worked. These failed: "write how are you", "write how are you in Notepad", "Gatorade of Notepad" (get rid of), typing into a new window, and noticing the save question.
+- At least one unsaved Notepad tab was thrown away by the human's confirmed "Don't save". Ultron did not say which text it was. The contents are not known. The 8 tabs that are left all date from before that day.
+- Fixed: the save question, typing that started too early, "write ...", "write ... in Notepad", and "get rid of" when misheard. "Right, ..." asks if it means "write".
+- Checked on real Notepad windows opened by the test: the same conversation, cancel, two windows with unsaved text, and an empty window all behave. Typing with a busy processor: 16 of 16 exact, 5 of 8 before. The human's window and tabs were not touched.
+- "Save", "don't save" and "cancel" with two computer voices, clean and noisy: 28 of 28 after the fix, 24 before. Not a blind result.
+- Unchanged: 367 older sentences, blind set 4 (72 and 67 of 100), the clicks set, hands-free, the human's recordings 30 of 30, browser 26 of 26, Calculator and File Explorer 7 of 7. 3,665 random sentences gave no crash and no dangerous click.
+- Typing into a new window now takes about 0.75 seconds, 0.3 more than before.
+- `ruff check .` clean and `pytest` 825 passed. No new packages.
+- Needs hardware check: the same conversation with a real microphone.

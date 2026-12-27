@@ -332,3 +332,17 @@
 ## 2026-12-26 | T21 | Models are loaded one after the other
 - **Choice:** Keep start-up at about 2.3 seconds.
 - **Why:** Loading both at once was tried, and failed 3 times out of 3 inside the speech library.
+
+## 2026-12-27 | T22 | The save question belongs to the user
+- **Choice:** Close windows one at a time. When an app asks to save, stop, name the text, and wait up to 20 seconds for "save", "don't save" or "cancel". Then go on with the next window.
+- **Why:** In a live test Ultron closed all Notepad windows at once and only said "it's still open". The user then clicked "Don't save" twice without being told which text each click was about.
+- **Safety:** "Yes", "no" and "don't" are not answers to this question. Nothing is clicked if another window came to the front. Outside this question, "click don't save" still asks first and says that the text will be lost.
+- **Heard wrong:** "Don't save" was heard as "don't say" in 3 of 4 tries with computer voices. It counts, but only while the question is open.
+
+## 2026-12-27 | T22 | Let a new window settle before typing
+- **Choice:** Wait until the text area can be read, then 0.3 seconds more. Only for a window Ultron has just opened.
+- **Why:** With a busy processor, 3 of 8 tries lost letters ("ello world"). In a window that had been open for a while, 20 of 20 were exact.
+
+## 2026-12-27 | T22 | "In Notepad" means the one in front, or a new one
+- **Choice:** Never bring an older Notepad window forward to type into it. "Open Notepad" also waits for its new window if Notepad was already in front.
+- **Why:** The older window may hold the user's notes.

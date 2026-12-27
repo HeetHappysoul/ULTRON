@@ -220,7 +220,7 @@ def test_ambiguous_name_lists_the_choices() -> None:
 @pytest.mark.parametrize(
     ("state", "shortest", "longest"),
     [
-        ("asking", 0.0, 0.3),  # A question is open: say so at once.
+        ("asking", 0.5, 1.0),  # A question it cannot read is open.
         ("", 1.8, 2.5),
         ("busy", 4.5, 5.5),  # Frozen while it saves: wait for it.
     ],

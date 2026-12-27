@@ -14,6 +14,7 @@ from typing import Protocol
 from ultron.paint import BarPicture, EdgePicture, Spot, VoiceTrail, Words, number_tags
 
 NUMBERS_S = 20.0  # How long numbers stay on the screen.
+SAVE_S = 20.0  # How long a save question waits for an answer.
 Mark = tuple[int, int, int]  # A number, and where it goes on the screen.
 _SHOW_S = 4.0  # How long a finished reply stays up.
 _MAX_SAID = 60
@@ -64,6 +65,8 @@ def view_for(
     main = _shorten(reply, _MAX_REPLY)
     if status == "ask":
         return BarView("question", main, "Yes or no?", answer_s)
+    if status == "save":
+        return BarView("question", main, "Without saving, that text is lost", SAVE_S)
     if status == "choose":
         return BarView("question", main, "Or press Esc", NUMBERS_S)
     if status == "listening":

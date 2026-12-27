@@ -4,18 +4,20 @@ There is no microphone, keyboard or speaker in this file, so every conversation 
 be tested as plain text.
 """
 
+import re
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from ultron.actions import ASSISTANT_KINDS, Action, ActionType, parse_action
 from ultron.apps import AppCatalog, without_brackets
 from ultron.config import Config
 from ultron.durations import say_duration
-from ultron.executor import Executor
+from ultron.executor import SAVE_BUTTONS, Executor
 from ultron.meaning import MeaningMatcher
+from ultron.router import normalize
 from ultron.targets import MAX_NUMBERS, chosen_number
 from ultron.timers import Timer, TimerBoard
 from ultron.understand import Understander, Understanding, is_risky, parse_answer
@@ -168,7 +170,8 @@ def describe(action: Action) -> str:
             place = "" if "scope" in args else "the web "
             return f"search {place}for {args['query']}"
         case ActionType.TYPE_TEXT:
-            return f"type: {args['text']}"
+            place = f" in {display_name(args['app'])}" if "app" in args else ""
+            return f"type{place}: {args['text']}"
         case ActionType.TYPE_IN_BOX:
             box = f"{args['box']} box" if "box" in args else "text box"
             return f"type {args['text']} in the {box}"
@@ -193,7 +196,8 @@ def describe(action: Action) -> str:
         case ActionType.CLICK:
             verb = f"{args['how']} click" if "how" in args else "click"
             nth = f"number {args['nth']}: " if "nth" in args else ""
-            return f"{verb} {nth}{args['target']}"
+            name = re.sub(r"\bdont\b", "don't", args["target"])
+            return f"{verb} {nth}{name}"
         case ActionType.NUMBERS:
             return f"{args['command']} numbers"
         case ActionType.NAVIGATE:
@@ -261,6 +265,31 @@ def _without_yes(action: Action) -> Action:
     return parse_action({"action": action.kind.value, **args})
 
 
+_SAVE_LEAD_RE = re.compile(
+    r"^(?:(?:yes|no|okay|ok|please|just|click|press|tap|select|choose|on|the) )+"
+)
+_SAVE_TAIL_RE = re.compile(r"(?: (?:button|please|it|them|the|my|file|changes|text))+$")
+_SAVE_WORDS = {
+    # Read only while the question is open, so "don't say" can only be "don't save".
+    # A plain "don't" or "no" is not enough to lose text.
+    "save": "save", "safe": "save", "same": "save",
+    "dont save": "discard", "do not save": "discard", "dont say": "discard",
+    "dont safe": "discard", "dont saved": "discard", "discard": "discard",
+    "cancel": "cancel", "never mind": "cancel", "nevermind": "cancel", "leave": "cancel",
+    "leave it": "cancel", "leave it open": "cancel", "keep it open": "cancel",
+}
+_SAVE_ANSWER_S = 20.0  # There is more to read than in a yes or no question.
+
+
+def read_save_answer(text: str) -> str:
+    """"save", "discard", "cancel", or "" if it is something else."""
+    said = normalize(text)
+    if said in _SAVE_WORDS:
+        return _SAVE_WORDS[said]
+    said = _SAVE_TAIL_RE.sub("", _SAVE_LEAD_RE.sub("", said))
+    return _SAVE_WORDS.get(said, "")
+
+
 def _click_number(text: str) -> Action:
     return parse_action({"action": "click", "target": str(chosen_number(text))})
 
@@ -310,6 +339,8 @@ class Assistant:
         self._battery = battery
         self.timers = TimerBoard(clock)
         self._pending: tuple[Action, ...] = ()
+        self._saving: tuple[Action, ...] = ()  # Closing this app raised a save question.
+        self._save_question = ""
         self._listen_until = 0.0
         self._last_text = ""
         self.meant_for_me = ""  # Hands-free: the part of the last sentence after the name.
@@ -326,7 +357,7 @@ class Assistant:
         A waiting yes/no question always counts as making sense: expecting certain words
         could turn noise into a "yes".
         """
-        if self.expecting and self._pending:
+        if self.expecting and (self._pending or self._saving):
             return True
         if self._executor.choosing and chosen_number(text) is not None:
             return True
@@ -398,10 +429,21 @@ class Assistant:
 
     def _handle(self, text: str, *, unsure: bool = False) -> Reply:
         pending = self._pending if self.expecting else ()
+        saving = self._saving if self.expecting else ()
         retries = self._retries
-        self._pending = ()
+        self._pending = self._saving = ()
         self._listen_until = 0.0
+        if saving and (answer := read_save_answer(text)):
+            self._retries = 0
+            return self._answer_save(answer, saving)
         meant = self._understander.understand(text)
+        if saving and retries < _MAX_RETRIES and (
+            meant.status in _NOT_UNDERSTOOD
+            or meant.status == "refused"
+            or parse_answer(text) is not None
+        ):
+            self._retries = retries + 1  # A plain "yes" does not say which button.
+            return self._ask_to_save(saving, "Sorry, which one? ")
         if pending:
             answer = self._read_answer(text, pending, meant)
             if answer is True:
@@ -462,6 +504,28 @@ class Assistant:
         self._listen_until = self._clock() + self._answer_timeout
         return Reply(start + question, "ask", actions=actions)
 
+    def _ask_to_save(self, closing: tuple[Action, ...], start: str = "") -> Reply:
+        """An app asked about unsaved work. Only the user can answer that."""
+        self._saving = closing
+        self._listen_until = self._clock() + _SAVE_ANSWER_S
+        return Reply(f"{start}{self._save_question}", "save", actions=closing)
+
+    def _answer_save(self, answer: str, closing: tuple[Action, ...]) -> Reply:
+        """Press the button the user chose, then go on closing the app."""
+        name = display_name(closing[0].args["app"])
+        status, detail = self._executor.answer_save(answer)
+        if status != "done":
+            return Reply(self._failure_text(closing[0], status, detail), status)
+        if answer == "cancel":
+            return Reply(f"Okay, {name} stays open.", "declined")
+        if answer == "save" and detail == "open":
+            return Reply("I pressed Save. If it wants a file name, please type one.", "done")
+        if self._executor.window_count(closing[0].args["app"]) == 0:
+            rest = self._run(closing[1:]) if len(closing) > 1 else None
+            closed = f"{name} is closed."
+            return replace(rest, text=f"{closed} {rest.text}") if rest else Reply(closed, "done")
+        return self._run(closing)
+
     @staticmethod
     def _read_answer(
         text: str, pending: tuple[Action, ...], meant: Understanding
@@ -508,6 +572,8 @@ class Assistant:
                 question = f"Should I {_verb(action)} {name}?" if name else (
                     "That one has no name. Should I click it?"
                 )
+                if normalize(name) in SAVE_BUTTONS["discard"]:
+                    question += " What isn't saved will be lost."
                 return Reply(" ".join([*said, question]), "ask", actions=self._pending)
             if result.status == "choose":
                 first = f" These are the first {MAX_NUMBERS}." if result.detail == str(MAX_NUMBERS) else ""
@@ -519,6 +585,14 @@ class Assistant:
             elif result.status == "done":
                 said.append(_finished_text(action))
                 speak = speak or action.kind not in _QUIET_KINDS
+            elif result.detail.startswith("asks to save: "):
+                name = display_name(action.args["app"])
+                file = result.detail.removeprefix("asks to save: ")
+                about = f" about \u201c{file}\u201d" if file and file != name else ""
+                self._save_question = (
+                    f"{name} is asking{about}. Say save, don't save, or cancel."
+                )
+                return self._ask_to_save(actions[index:], "".join(f"{x} " for x in said))
             else:
                 said.append(self._failure_text(action, result.status, result.detail))
                 status, speak = result.status, True

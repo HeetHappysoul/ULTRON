@@ -588,6 +588,26 @@ _KEY_RE = re.compile(
     rf"^(?:press|hit) (?:the )?(?P<key>{'|'.join(sorted(_KEYS, key=len, reverse=True))})"
     r"(?: (?:arrow|key|arrow key|button))?(?: (?P<times>.+?)(?: times)?)?$"
 )
+# "Get rid of" was heard as "Gatorade of". Only counts with the name of an app.
+_GET_RID_RE = re.compile(
+    r"^(?:get rid|got rid|get red|get read|get ride|get a ride|gatorade|getorade) of (.+)$"
+)
+# "Write how are you" means type it. "Write to mum" and "write a poem" do not.
+_WRITE_RE = re.compile(
+    r"^write[\s,]+(?!(?:a|an|the|to|about|me|my|down|back|off|it|this|that|something|up|in|on|"
+    r"for|code|some|him|her|them|us|your|our|and)\b)(?=\S)",
+    re.IGNORECASE,
+)
+_RIGHT_RE = re.compile(r"^right[\s,]+(\S+\s+\S.*)$", re.IGNORECASE)
+# Apps for writing. "Type see you in Chrome" is still typed word for word.
+_WRITING_APPS = frozenset(
+    ["notepad", "note pad", "notepad++", "word", "wordpad", "onenote", "sticky notes", "obsidian"]
+)
+_IN_APP_RE = re.compile(
+    r"^(?:type|write|right)[\s,]+(?P<text>.+?)[\s,]+(?:in|into|inside|on)\s+(?:the\s+|my\s+)?"
+    rf"(?P<app>{'|'.join(re.escape(name) for name in _WRITING_APPS)}){_POLITE}$",
+    re.IGNORECASE,
+)
 _WRITE_DOWN_RE = re.compile(r"^(?:write|note)\s+down\s+(.+)$", re.IGNORECASE)
 _TIMER_RES = (
     re.compile(
@@ -829,6 +849,8 @@ class Understander:
     def understand(self, text: str) -> Understanding:
         """Understand a whole utterance, which may hold up to three commands."""
         text = _drop_false_start(text)
+        if _WRITE_RE.match(strip_leading_fillers(text).lstrip()):
+            text = _WRITE_RE.sub("type ", strip_leading_fillers(text).lstrip())
         norm = normalize(text)
         if not norm:
             return Understanding("empty", rule="empty")
@@ -850,11 +872,20 @@ class Understander:
                 or self._one_clause(text)
                 or self._by_meaning(norm)
                 or self._bare_name(norm)
+                or self._heard_right(text)
                 or result
             )
         if result.status == "ok" and any(_always_ask(a) for a in result.actions):
             return Understanding("ask", result.actions, result.rule)
         return result
+
+    def _heard_right(self, text: str) -> Understanding | None:
+        """ "Right, how are you?" is probably "write how are you". Ask."""
+        match = _RIGHT_RE.match(text.strip().rstrip(". "))
+        if match is None:
+            return None
+        action = safe_parse({"action": "type_text", "text": match[1]})
+        return Understanding("ask", (action,), "right <text>")
 
     def _exact(self, text: str, norm: str) -> Understanding | None:
         tidy = _tidy(norm)
@@ -866,6 +897,10 @@ class Understander:
         boxed = self._in_box(text)
         if boxed is not None:
             return boxed
+
+        in_app = self._in_app(text)
+        if in_app is not None:
+            return in_app
 
         noted = _WRITE_DOWN_RE.match(strip_leading_fillers(text).strip().rstrip(". "))
         if noted:
@@ -927,6 +962,18 @@ class Understander:
                 actions += (parse_action({"action": "edit", "command": "enter"}),)
             return Understanding("ok", actions, "type <text> in <box>")
         return None
+
+    def _in_app(self, text: str) -> Understanding | None:
+        """ "Write how are you in Notepad"."""
+        match = _IN_APP_RE.match(strip_leading_fillers(text).strip().rstrip(".?!, "))
+        if match is None:
+            return None
+        opening = self._named(normalize(match["app"]), "type <text> in <app>")
+        if opening is None or [a.kind for a in opening.actions] != [ActionType.OPEN_APP]:
+            return None
+        payload = {"text": match["text"].strip(' ,"\u201c\u201d'), "app": opening.actions[0].args["app"]}
+        action = safe_parse({"action": "type_text", **payload})
+        return self._from_router(action, "type <text> in <app>")
 
     def _search(self, text: str, norm: str) -> Understanding | None:
         original = strip_leading_fillers(text).strip().rstrip(".?!, ")
@@ -1039,10 +1086,13 @@ class Understander:
         return Understanding("ok", (_to_switch(found.actions[0]),), found.rule)
 
     def _close_named(self, _text: str, norm: str) -> Understanding | None:
-        match = _CLOSE_RE.match(norm)
+        rid = _GET_RID_RE.match(norm)
+        match = rid or _CLOSE_RE.match(norm)
         if not match:
             return None
         found = self._named(_REASON_RE.sub("", match[1]), "close <name>")
+        if rid and (found is None or found.status != "ok"):
+            return None  # "Get rid of this headache".
         if found is None or found.status != "ok":
             return found
         if any(action.kind is ActionType.OPEN_SITE for action in found.actions):
