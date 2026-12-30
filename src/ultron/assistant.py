@@ -73,7 +73,7 @@ _COMMAND_WORDS = (
 
 _FAILURES = {
     "window is frozen": "That window has stopped responding, so I can't use it right now.",
-    "clicking in a terminal is blocked": "I don't click inside terminals.",
+    "clicking in a terminal is blocked": "I don't click inside terminals or the Run box.",
     "screen changed": "The screen changed, so I didn't click. Please ask me again.",
     "something is in the way": "Something is covering it, so I didn't click.",
     "no such number": "There's no such number on the screen.",
@@ -81,7 +81,7 @@ _FAILURES = {
     "no browser in focus": "Click on your browser first, then ask me again.",
     "no window in focus": "There's no window in front to do that in.",
     "typing into a terminal is blocked": (
-        "I don't type into terminals, because the text could run as a command."
+        "I don't type into terminals or the Run box, because the text could run as a command."
     ),
     "closing a terminal is blocked": (
         "I don't close terminals. I might be running in that one."
@@ -345,6 +345,7 @@ class Assistant:
         self._last_text = ""
         self.meant_for_me = ""  # Hands-free: the part of the last sentence after the name.
         self._retries = 0
+        self._careful = False
 
     @property
     def expecting(self) -> bool:
@@ -380,11 +381,13 @@ class Assistant:
             return True
         return bool(self._hidden_command(text, CALLED))
 
-    def handle(self, text: str, *, unsure: bool = False) -> Reply:
+    def handle(self, text: str, *, unsure: bool = False, ambient: bool = False) -> Reply:
         """Handle one utterance and remember the reply for "say that again".
 
         unsure: the words came from a second listen, so risky actions ask first.
+        ambient: hands-free, where anybody in the room may have spoken.
         """
+        self._careful = unsure or ambient
         reply = self._handle(text, unsure=unsure)
         if reply.text:
             self._last_text = reply.text
@@ -406,7 +409,7 @@ class Assistant:
         elif not command:
             self._listen_until = self._clock() + self._answer_timeout
             return Reply("Yes?", "listening")
-        return self.handle(command, unsure=unsure)
+        return self.handle(command, unsure=unsure, ambient=True)
 
     def _hidden_command(self, text: str, sure: float) -> str:
         """The command after a name that was misheard or came late, or ''."""
@@ -458,7 +461,11 @@ class Assistant:
         if self._executor.choosing and chosen_number(text) is not None:
             return self._run((_click_number(text),))
         match meant.status:
-            case "ok" if unsure and any(is_risky(action) for action in meant.actions):
+            case "ok" if unsure and any(
+                # For Enter the executor asks: it can say where Enter would go.
+                is_risky(action) and action.args.get("command") != "enter"
+                for action in meant.actions
+            ):
                 return self._ask(meant.actions)
             case "ok":
                 return self._run(meant.actions)
@@ -564,14 +571,17 @@ class Assistant:
                 said.append(self._answer(action))
                 speak = True
                 continue
-            result = self._executor.execute(action)
+            result = self._executor.execute(action, careful=self._careful)
             if result.status == "confirm":
                 self._pending = (_with_yes(action), *actions[index + 1 :])
                 self._listen_until = self._clock() + self._answer_timeout
                 name = result.detail
-                question = f"Should I {_verb(action)} {name}?" if name else (
-                    "That one has no name. Should I click it?"
-                )
+                if action.kind is not ActionType.CLICK:
+                    question = f"Should I {describe(action)} {name}".rstrip() + "?"
+                elif name:
+                    question = f"Should I {_verb(action)} {name}?"
+                else:
+                    question = "That one has no name. Should I click it?"
                 if normalize(name) in SAVE_BUTTONS["discard"]:
                     question += " What isn't saved will be lost."
                 return Reply(" ".join([*said, question]), "ask", actions=self._pending)
@@ -618,7 +628,7 @@ class Assistant:
             )
         if detail.startswith("will not click: "):
             name = detail.removeprefix("will not click: ")
-            return f"I don't delete things or pay. Please click {name} yourself."
+            return f"I don't delete, pay or trade. Please click {name} yourself."
         if detail.startswith("several things: "):
             return f"I found more than one: {detail.partition(': ')[2]}. Say the full name."
         if detail == "no such box":

@@ -7,7 +7,7 @@ screen readers use) what can be clicked. Nothing is guessed from a picture.
 import re
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -45,27 +45,72 @@ ROLE_WORDS: dict[str, frozenset[str]] = {
     "folder": frozenset(["item"]),
 }
 
-# The user's rule: Ultron must not be able to delete things. Paying is never its job.
+# How a click is judged: words that delete or pay are refused. Names known to be harmless
+# and links to another page are clicked at once. Everything else asks first.
 _REFUSED = frozenset(
     [
-        "delete", "erase", "uninstall", "wipe", "trash", "permanently", "buy", "pay",
-        "purchase", "checkout", "donate",
+        "delete", "erase", "uninstall", "wipe", "trash", "permanently", "destroy",
+        "terminate", "deactivate", "buy", "pay", "purchase", "checkout", "donate",
+        "withdraw", "sell", "invest", "bid",
     ]
 )
-_REFUSED_PHRASES = ("place order", "place your order", "empty recycle bin", "factory reset",
-                    "check out", "reset this pc", "transfer money", "send money",
-                    "move to bin", "recycle bin")
-# These may be right, but cannot be taken back, so Ultron asks.
+_REFUSED_PHRASES = (
+    "empty recycle bin", "recycle bin", "move to bin", "factory reset", "reset this pc",
+    "drop table", "drop database", "force push", "close account", "place order",
+    "place your order", "order now", "complete order", "confirm order", "submit order",
+    "to payment", "make payment", "confirm payment", "submit payment", "complete payment",
+    "check out", "transfer money", "send money",
+)
+# These ask even in a name that is a link to another page.
 _ASK_FIRST = frozenset(
     [
         "remove", "send", "submit", "post", "publish", "share", "reply", "discard", "reset",
         "restart", "install", "subscribe", "unsubscribe", "agree", "accept", "allow",
         "confirm", "clear", "block", "leave", "run", "approve", "decline", "end",
         "transfer", "merge", "replace", "overwrite", "tweet", "logout", "signout",
-        "shutdown", "format", "close", "quit", "exit",
+        "shutdown", "format", "close", "quit", "exit", "revoke", "book",
     ]
 )
 _ASK_PHRASES = ("sign out", "log out", "shut down", "dont save", "turn off")
+# Clicked at once if the name has no other words than these, such as "Show more videos".
+# Left out on purpose: "open" (could start a downloaded program) and "print".
+_SAFE_WORDS = frozenset(
+    [
+        # Moving around
+        "search", "find", "go", "back", "forward", "next", "previous", "prev", "page", "pages",
+        "home", "menu", "tab", "tabs", "main", "sidebar", "navigation", "top", "bottom", "up",
+        "down", "left", "right", "first", "last", "show", "hide", "view", "see", "more", "less",
+        "all", "expand", "collapse", "read", "details", "help", "about", "info", "information",
+        "settings", "options", "tools", "filter", "filters", "sort", "refresh", "reload",
+        "zoom", "full", "screen", "fullscreen", "minimize", "maximize",
+        # Playing
+        "play", "pause", "mute", "unmute", "volume", "captions", "subtitles", "shuffle",
+        "replay", "rewind", "theater", "mode", "skip", "ad", "ads", "video", "videos", "song",
+        "songs", "music", "audio", "player", "speed", "quality",
+        # Places
+        "downloads", "documents", "pictures", "desktop", "history", "bookmarks", "favorites",
+        "library", "images", "maps", "news", "trending", "notifications", "inbox", "calendar",
+        "guide",
+        # Writing, where Ctrl+Z helps
+        "new", "copy", "cut", "undo", "redo", "bold", "italic", "underline", "save", "as",
+        "compose", "edit", "file",
+        # Calculator
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "plus",
+        "minus", "multiply", "divide", "equals", "decimal", "separator", "percent",
+        # Small words, and the key names YouTube adds to its buttons
+        "a", "an", "the", "to", "of", "in", "out", "for", "from", "and", "by", "with", "this",
+        "window", "results", "result", "voice", "image", "keyboard", "shortcut", "google",
+        "sponsored", "content", "contents",
+    ]
+)
+_SAFE_NAMES = frozenset(["cancel", "not now", "no thanks", "maybe later", "dismiss", "got it"])
+_KEY_NAME_RE = re.compile(
+    r" keyboard shortcut .*$| ?\((?:ctrl|alt|shift|f\d+)\b[^)]*\)$", re.IGNORECASE
+)
+# In a link's address, these words mean that opening it already does something.
+_ACTING_LINKS = _REFUSED | frozenset(
+    ["payment", "remove", "revoke", "confirm", "cancel", "unsubscribe", "logout", "signout"]
+)
 _AGREEING = frozenset(["yes", "ok", "okay", "continue", "proceed", "yes to all", "im sure"])
 _DIALOG_TEXTS = 40  # More text than this is a page, not a question.
 _PROGRAM_RE = re.compile(r"\.(exe|msi|bat|cmd|ps1|vbs|js|reg|scr|com|lnk)$", re.IGNORECASE)
@@ -87,6 +132,8 @@ class Target:
     rect: Rect
     element: Any = field(default=None, compare=False, repr=False)
     in_menu: bool = field(default=False, compare=False)  # In a menu that is open now.
+    address: str = field(default="", compare=False)  # Where a link leads.
+    opens: bool = field(default=False, compare=False)  # Only opens a menu or a list.
 
 
 def read_number(said: str) -> int | None:
@@ -145,27 +192,50 @@ def danger_of_yes(around: Sequence[str]) -> str:
     return "refuse" if small and any(_is_refused(normalize(text)) for text in around) else "ask"
 
 
+def _is_safe(name: str) -> bool:
+    """A name that is known, and says nothing else: "Next page", but not "Next: pay"."""
+    words = normalize(_KEY_NAME_RE.sub("", name)).split()
+    return " ".join(words) in _SAFE_NAMES or (
+        bool(words) and all(word in _SAFE_WORDS or word.isdigit() for word in words)
+    )
+
+
+def _only_opens_a_page(address: str) -> bool:
+    """A normal web link. Not one that acts, runs a script, or downloads a program."""
+    if not address.lower().startswith(("http://", "https://")) or address.endswith("#"):
+        return False
+    path = address.partition("://")[2].partition("/")[2]
+    for part in re.split(r"[/?&=#]", path):
+        words = [word for word in re.split(r"[^a-z]+", part.lower()) if word]
+        # "/how-to-delete-a-file" is a title. "/delete" is an action.
+        if len(words) < _LONG_NAME and _ACTING_LINKS & set(words):
+            return False
+    return not _PROGRAM_RE.search(path.partition("?")[0])
+
+
 def danger(target: Target, how: str = "") -> str:
-    """"refuse" for deleting and paying, "ask" if it cannot be taken back, else ''."""
+    """"refuse" for deleting and paying, '' if it is known to be harmless, else "ask"."""
     name = normalize(target.name)
     words = name.split()
     if how == "double" and _PROGRAM_RE.search(target.name.strip()):
         return "ask"
     if not words:
         return "ask"  # An icon without a name could do anything.
-    if target.role in ("link", "item", "text") and len(words) > _LONG_NAME:
+    is_title = target.role in ("link", "item", "text") and len(words) > _LONG_NAME
+    if _is_refused(name) and how != "right":
         # "How to delete a file" is most likely the title of a page, not a button.
-        return "ask" if _is_refused(name) else ""
-    if how == "right":
-        return ""  # Only opens a menu.
-    if target.role == "tab":
-        return "ask" if _is_refused(name) else ""  # Usually only shows another page.
-    padded = f" {name} "
-    if _is_refused(name):
-        return "refuse"
-    if _ASK_FIRST & set(words) or any(f" {phrase} " in padded for phrase in _ASK_PHRASES):
+        return "ask" if is_title or target.role == "tab" else "refuse"
+    if how == "right" or target.role == "tab":
+        return ""  # Only opens a menu, or shows another page.
+    if not is_title and (
+        _ASK_FIRST & set(words) or any(f" {phrase} " in f" {name} " for phrase in _ASK_PHRASES)
+    ):
         return "ask"
-    return ""
+    if target.role == "link" and target.address:
+        return "" if _only_opens_a_page(target.address) else "ask"
+    # Choosing a file, ticking a box or putting the cursor somewhere can be undone.
+    harmless = target.opens or target.role in ("item", "check", "radio", "box")
+    return "" if harmless or _is_safe(target.name) else "ask"
 
 
 _SLACK = 4  # Pixels. Edges rarely line up exactly.
@@ -305,6 +375,8 @@ class TargetFinder:
             kinds.EditControl: "box",
             kinds.ComboBoxControl: "box",
         }
+        self._value_id = ids.ValueValueProperty
+        self._expand_id = ids.IsExpandCollapsePatternAvailableProperty
         self._text_kind = kinds.TextControl
         self._image_kind = kinds.ImageControl
         self._request = self._ui.CreateCacheRequest()
@@ -354,6 +426,16 @@ class TargetFinder:
             return self._read(self._ui.GetFocusedElementBuildCache(self._request), inside)
         except Exception:  # noqa: BLE001 - nothing has the focus
             return None
+
+    def more_about(self, target: Target) -> Target:
+        """Add what decides whether a click is harmless. Asked only for the one chosen."""
+        try:
+            address = target.element.GetCurrentPropertyValue(self._value_id)
+            opens = target.element.GetCurrentPropertyValue(self._expand_id)
+        except Exception:  # noqa: BLE001 - it is gone: then nothing is known about it
+            return target
+        is_link = target.role == "link"
+        return replace(target, address=str(address or "") if is_link else "", opens=bool(opens))
 
     def free_point(self, target: Target, rect: Rect) -> tuple[int, int] | None:
         """A point where a click reaches this thing. None if something covers it.

@@ -1,12 +1,12 @@
 # Handoff
 
-- **Current task:** T22 — the save question, and fixes from a live test
-- **Branch:** `task/T22-save-question` (from `main`, which has T00 to T21)
-- **Done:** Code, tests and checks in real Notepad windows. 825 tests pass.
-- **Exact next step:** Human repeats the Notepad conversation live, then `APPROVED T22`.
-- **Waiting on:** That live try. After it, a 30 to 60 second demo for the README.
+- **Current task:** T23 — safety review: terminals, risky buttons, hands-free
+- **Branch:** `task/T23-safer-buttons`, on top of `task/T22-save-question`. Neither is merged
+- **Done:** Code, tests and checks in real test windows. 905 tests pass.
+- **Exact next step:** Human records the demo with `docs/DEMO.md` and says "push" to merge T22 and T23 into `main`.
+- **Waiting on:** That "push", and the recording.
 - **Open questions:** None. Closing Notepad with two windows most likely failed because of a save question that Ultron could not see. Only one session should work on this repository at a time.
-- **Updated:** 2026-12-27 +05:30
+- **Updated:** 2026-12-30 +05:30
 
 ## Needs hardware check
 1. `.venv\Scripts\python -m ultron --live`: hold F8 and speak at once, without waiting. Nothing should be cut off.

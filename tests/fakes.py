@@ -28,7 +28,9 @@ class FakeBackend:
         focused: Target | None = None,
         click_problem: str = "",
         state: str = "",
+        window_class: str = "",
     ) -> None:
+        self.window_class = window_class
         self.windows = list(windows)
         self._stubborn = stubborn
         self._address = address
@@ -129,6 +131,12 @@ class FakeBackend:
 
     def focused(self) -> Target | None:
         return self._focused
+
+    def more_about(self, target: Target) -> Target:
+        return target
+
+    def foreground_class(self) -> str:
+        return self.window_class
 
     def focus_shows(self, text: str) -> bool | None:
         return contains_text(self._typed.get(self._cursor, ""), text)

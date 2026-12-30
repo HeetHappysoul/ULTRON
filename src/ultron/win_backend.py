@@ -350,6 +350,10 @@ class WindowsBackend:
             places = self._places_to_look()
             return self._things().in_use(self._visible(places[-1])) if places else None
 
+    def more_about(self, target: Target) -> Target:
+        """Where a link leads, and whether a button only opens a menu."""
+        return self._things().more_about(target)
+
     def _visible(self, window: int) -> Rect:
         """The part of a window that is on the screen."""
         metric = self._win32api.GetSystemMetrics
@@ -487,6 +491,13 @@ class WindowsBackend:
         try:
             hwnd = self._win32gui.GetForegroundWindow()
             return self._win32gui.GetWindowText(hwnd) if hwnd else ""
+        except Exception:  # noqa: BLE001 - foreground query must return "" on any Win32 error
+            return ""
+
+    def foreground_class(self) -> str:
+        """The kind of window in front, or '' on error. Every classic console has the same."""
+        try:
+            return str(self._win32gui.GetClassName(self._win32gui.GetForegroundWindow()))
         except Exception:  # noqa: BLE001 - foreground query must return "" on any Win32 error
             return ""
 

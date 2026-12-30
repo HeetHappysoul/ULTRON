@@ -113,7 +113,7 @@ def test_an_open_menu_comes_first() -> None:
 
 def test_two_delete_buttons_are_refused_at_once() -> None:
     desk = Desk(targets=[DELETE, _thing("Delete", "menu")])
-    assert "I don't delete things" in desk.say("click delete")
+    assert "I don't delete" in desk.say("click delete")
     assert desk.shown == []
 
 
@@ -160,7 +160,7 @@ def test_numbers_in_an_answer(said: str, number: int | None) -> None:
         ("How to delete a file in Windows", "link", "", "ask"),
         ("Save", "button", "", ""),
         ("Delete", "item", "right", ""),
-        ("Payment settings", "link", "", ""),
+        ("Payment settings", "link", "", "ask"),
     ],
 )
 def test_what_is_dangerous(name: str, role: str, how: str, risk: str) -> None:
@@ -175,7 +175,8 @@ def test_yes_depends_on_the_question() -> None:
 
 def test_click_by_name() -> None:
     desk = Desk()
-    assert desk.say("click the sign in button") == "Clicked sign in button."
+    assert desk.say("click the sign in button") == "Should I click Sign in?"
+    assert desk.say("yes") == "Clicked sign in button."
     assert desk.say("double click file") == "Double clicked file."
     assert desk.say("right click on save") == "Right clicked save."
     assert desk.clicks == [("Sign in", ""), ("File", "double"), ("Save", "right")]
@@ -183,8 +184,8 @@ def test_click_by_name() -> None:
 
 def test_plain_text_is_the_second_choice() -> None:
     desk = Desk(texts=[_thing("Terms", "text"), _thing("Sign in", "text", x=900)])
-    desk.say("click terms")
-    desk.say("click sign in")
+    for said in ("click terms", "yes", "click sign in", "yes"):
+        desk.say(said)
     assert desk.clicks == [("Terms", ""), ("Sign in", "")]
     assert desk.shown == []
 
@@ -250,7 +251,7 @@ def test_without_the_bar_names_are_listed() -> None:
 @pytest.mark.parametrize("said", ["click delete", "press the delete button", "double click delete"])
 def test_delete_is_never_clicked(said: str) -> None:
     desk = Desk()
-    assert "I don't delete things" in desk.say(said)
+    assert "I don't delete" in desk.say(said)
     desk.say("yes")
     assert desk.clicks == []
 
@@ -258,7 +259,7 @@ def test_delete_is_never_clicked(said: str) -> None:
 def test_delete_is_not_clicked_by_number_either() -> None:
     desk = Desk(targets=[DELETE, SAVE])
     desk.say("show numbers")
-    assert "I don't delete things" in desk.say("two")
+    assert "I don't delete" in desk.say("two")
     assert desk.clicks == []
 
 
@@ -293,14 +294,14 @@ def test_the_rest_of_the_sentence_waits_too() -> None:
 def test_yes_in_a_delete_question_is_refused(role: str) -> None:
     question = _thing("Permanently delete this file?", "text")
     desk = Desk(targets=[_thing("Yes", role)], texts=[question])
-    assert "I don't delete things" in desk.say("click yes")
+    assert "I don't delete" in desk.say("click yes")
     assert desk.clicks == []
 
 
 def test_enter_does_not_press_delete() -> None:
     desk = Desk(focused=DELETE)
-    assert "I don't delete things" in desk.say("press enter")
-    assert "I don't delete things" in desk.say("press space")
+    assert "I don't delete" in desk.say("press enter")
+    assert "I don't delete" in desk.say("press space")
     assert ("hotkey", ("enter",)) not in desk.backend.calls
     desk = Desk(focused=SAVE)
     desk.say("press enter")
@@ -439,7 +440,8 @@ def test_the_look_taken_while_talking_is_used_once() -> None:
     desk = Desk()
     desk.assistant.look_ahead()
     desk.backend.things = []
-    assert desk.say("click sign in") == "Clicked sign in."
+    assert desk.say("click sign in") == "Should I click Sign in?"
+    desk.say("no")
     assert "can't find" in desk.say("click sign in")
 
 

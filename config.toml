@@ -10,7 +10,17 @@ dry_run = true
 focus_timeout_s = 5.0
 poll_interval_ms = 50
 browser_processes = ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"]
-no_type_processes = ["windowsterminal.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe"]
+# Terminals: no typing, clicking or Enter. Consoles are also known by their kind of window.
+no_type_processes = [
+    "windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe",
+    "pwsh.exe", "powershell_ise.exe", "bash.exe", "wsl.exe", "mintty.exe", "git-bash.exe",
+    "git-cmd.exe", "putty.exe", "kitty.exe", "wezterm.exe", "wezterm-gui.exe", "alacritty.exe",
+    "hyper.exe", "tabby.exe", "warp.exe", "rio.exe", "conemu.exe", "conemu64.exe", "termius.exe",
+    "mobaxterm.exe", "xshell.exe", "securecrt.exe",
+]
+# Plain writing apps, where Enter is only a new line. In every other program Ultron asks first,
+# which includes code editors, because they have a terminal inside.
+enter_processes = ["notepad.exe", "wordpad.exe", "winword.exe"]
 
 [apps]
 chrome = { target = "chrome", window_title = "Google Chrome" }

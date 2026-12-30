@@ -22,7 +22,7 @@ _VALID_EXECUTOR = (
     "focus_timeout_s = 5.0\n"
     "poll_interval_ms = 50\n"
     'browser_processes = ["chrome.exe", "firefox.exe"]\n'
-    'no_type_processes = ["powershell.exe", "cmd.exe"]\n\n'
+    'no_type_processes = ["powershell.exe", "cmd.exe"]\nenter_processes = ["notepad.exe"]\n\n'
 )
 
 _VALID_APPS = (
@@ -88,6 +88,7 @@ def test_load_valid_config_and_frozen(tmp_path: Path) -> None:
             poll_interval_ms=50,
             browser_processes=("chrome.exe", "firefox.exe"),
             no_type_processes=("powershell.exe", "cmd.exe"),
+            enter_processes=("notepad.exe",),
         ),
         audio=AudioConfig(
             sample_rate=16000,
@@ -144,13 +145,12 @@ def test_load_repo_root_config() -> None:
         "brave.exe",
         "firefox.exe",
     )
-    assert cfg.executor.no_type_processes == (
-        "windowsterminal.exe",
-        "powershell.exe",
-        "pwsh.exe",
-        "cmd.exe",
-        "conhost.exe",
-    )
+    assert {
+        "windowsterminal.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe",
+        "mintty.exe", "putty.exe", "powershell_ise.exe", "wezterm-gui.exe", "alacritty.exe",
+    } <= set(cfg.executor.no_type_processes)
+    # Code editors have a terminal inside, and File Explorer's address bar starts programs.
+    assert not {"code.exe", "cursor.exe", "explorer.exe"} & set(cfg.executor.enter_processes)
     assert cfg.audio == AudioConfig(
         sample_rate=16000,
         channels=1,
@@ -217,7 +217,7 @@ def test_unknown_section_raises_config_error(tmp_path: Path) -> None:
         '[app]\nlog_level = "INFO"\n\n'
         '[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\nextra = 1\n\n'
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\nenter_processes = ["notepad.exe"]\nextra = 1\n\n'
         + _VALID_APPS
         + _VALID_AUDIO
         + _VALID_STT + _VALID_NEW,
@@ -305,25 +305,25 @@ def test_missing_section_or_key_raises_config_error(
         + _VALID_TAIL,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = "yes"\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\nenter_processes = ["notepad.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 0\npoll_interval_ms = 50\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\nenter_processes = ["notepad.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = true\npoll_interval_ms = 50\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\nenter_processes = ["notepad.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 0\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\nenter_processes = ["notepad.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = true\n'
-        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
+        'browser_processes = ["chrome.exe"]\nno_type_processes = ["cmd.exe"]\nenter_processes = ["notepad.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_processes = "chrome.exe"\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
+        'browser_processes = "chrome.exe"\nno_type_processes = ["cmd.exe"]\nenter_processes = ["notepad.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
-        'browser_processes = [""]\nno_type_processes = ["cmd.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
+        'browser_processes = [""]\nno_type_processes = ["cmd.exe"]\nenter_processes = ["notepad.exe"]\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,
         '[app]\nlog_level = "INFO"\n\n[telemetry]\nlog_dir = "logs"\nlatency_file = "latency.jsonl"\n\n'
         '[executor]\ndry_run = true\nfocus_timeout_s = 5.0\npoll_interval_ms = 50\n'
         'browser_processes = ["chrome.exe"]\nno_type_processes = "cmd.exe"\n\n' + _VALID_APPS + _VALID_AUDIO + _VALID_STT + _VALID_NEW,

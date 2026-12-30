@@ -117,6 +117,7 @@ _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
             required=True,
             choices=("copy", "paste", "undo", "redo", "select_all", "save", "enter"),
         ),
+        _ArgSpec("sure", required=False, choices=("yes",)),  # As for a click.
     ),
     ActionType.CLICK: (
         _ArgSpec("target", required=True, max_len=80),
@@ -141,6 +142,7 @@ _ACTION_SPECS: dict[ActionType, tuple[_ArgSpec, ...]] = {
             choices=("esc", "tab", "space", "up", "down", "left", "right", "home", "end"),
         ),
         _ArgSpec("times", required=False, max_int=20),
+        _ArgSpec("sure", required=False, choices=("yes",)),
     ),
     ActionType.SCREENSHOT: (),
     ActionType.LOCK_PC: (),

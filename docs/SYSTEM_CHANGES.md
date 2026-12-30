@@ -13,9 +13,9 @@ Append-only log of machine-affecting commands (written before execution).
 ## 2026-12-13 18:48 | T00 | Create project virtual environment (.venv)
 - **Why:** Rule 7 and T00 require an isolated Python 3.11 virtual environment at `<project>\.venv`.
 - **Command:** `py -3.11 -m venv .venv`
-- **Touches:** `.venv\` directory inside `C:\Users\Heet Patel\Desktop\Ultron` (gitignored).
+- **Touches:** `.venv\` directory inside `C:\path\to\Ultron` (gitignored).
 - **Risk:** low
-- **Result:** Created `.venv` with Python 3.11.9; `sys.prefix` verified as `C:\Users\Heet Patel\Desktop\Ultron\.venv`.
+- **Result:** Created `.venv` with Python 3.11.9; `sys.prefix` verified as `C:\path\to\Ultron\.venv`.
 - **Undo:** Delete `.venv\` folder (`Remove-Item -Recurse -Force .venv`, only after `YES DELETE` approval).
 
 ## 2026-12-13 18:49 | T00 | Install pytest==9.2.0 in .venv
@@ -39,7 +39,7 @@ Append-only log of machine-affecting commands (written before execution).
 - **Command:** `.venv\Scripts\python -m pip install -e .`
 - **Touches:** `.venv\` packages only (`ultron==0.0.1` editable link).
 - **Risk:** low
-- **Result:** Installed `ultron==0.0.1` in editable mode pointing to `C:\Users\Heet Patel\Desktop\Ultron` inside `.venv`.
+- **Result:** Installed `ultron==0.0.1` in editable mode pointing to `C:\path\to\Ultron` inside `.venv`.
 - **Undo:** `.venv\Scripts\python -m pip uninstall -y ultron` (via `pip uninstall ultron`)
 
 ## 2026-12-13 19:21 | T05 | Install pywin32==312 in .venv
@@ -92,8 +92,8 @@ Append-only log of machine-affecting commands (written before execution).
 
 ## 2026-12-14 11:31 | T07 | Download Moonshine Small Streaming English model into models/ (run by human)
 - **Why:** Cache the English `small_streaming` model locally inside `models/` (`MOONSHINE_VOICE_CACHE`) for offline CPU transcription.
-- **Command:** `$env:MOONSHINE_VOICE_CACHE = "C:\Users\Heet Patel\Desktop\Ultron\models"; .venv\Scripts\python -m moonshine_voice.download --language en --model-arch 4`
-- **Touches:** `models\` directory inside `C:\Users\Heet Patel\Desktop\Ultron` (gitignored).
+- **Command:** `$env:MOONSHINE_VOICE_CACHE = "C:\path\to\Ultron\models"; .venv\Scripts\python -m moonshine_voice.download --language en --model-arch 4`
+- **Touches:** `models\` directory inside `C:\path\to\Ultron` (gitignored).
 - **Risk:** low
 - **Result:** run by human — 10 files (144,131,404 bytes / ~137.45 MiB) cached in `models\`.
 - **Undo:** Delete downloaded model directory inside `models\` (only after `YES DELETE` approval).
@@ -245,3 +245,12 @@ Append-only log of machine-affecting commands (written before execution).
 - **Risk:** med (the human asked for fixes from this log)
 - **Result:** see docs/PROGRESS.md, T22.
 - **Undo:** The scripts close the windows they opened.
+
+## 2026-12-30 | T23 | Safety checks in test windows
+- **Why:** A review found that Ultron types and presses Enter in terminals it does not know, and clicks risky buttons without asking. This must be confirmed on a real PC before it is fixed.
+- **Command:** Temporary scripts open VS Code (temporary profile and folder), Git Bash without start-up files, PowerShell ISE, a classic console with Python, the Run box, and a test page in Edge (temporary profile). They say "type hello", "press enter" and "click ..." to the real assistant.
+- **Touches:** Only those windows. The only text typed is "hello", which is not a command on this PC. The buttons on the test page only change the page's title. No real delete, reset or payment.
+- **Kill switch:** Every click and key press is refused unless the script's own window is in front. A real Esc stops it. Each script ends within about a minute.
+- **Risk:** med (the human asked for it)
+- **Result:** see docs/PROGRESS.md, T23.
+- **Undo:** The scripts close the windows they opened and delete their temporary files.

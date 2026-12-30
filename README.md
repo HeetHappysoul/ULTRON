@@ -68,7 +68,7 @@ flowchart TD
 2. **Turn speech into text.** Moonshine does this on the CPU. If the sentence makes no sense, Ultron listens to the same recording once more with your app names as hints.
 3. **Understand.** Fixed rules come first, so the same words always do the same thing. If no rule fits, EmbeddingGemma, a small offline model, finds the known command with the closest meaning. It writes nothing and cannot invent a command, and anything it suggests that would act needs a "yes".
 4. **Plan.** The result must be one of a fixed list of actions with valid details. It becomes small steps, such as "open Notepad, wait until it is in front, type".
-5. **Check, then act.** Esc is checked before every step. Typing stops if another window comes to the front, and nothing is typed, pasted or clicked in a terminal.
+5. **Check, then act.** Esc is checked before every step. Typing stops if another window comes to the front, and nothing is typed, pasted or clicked in a terminal or the Windows Run box.
 6. **Check the result.** After typing, Ultron reads the text back if the app allows it. An app that refuses to close is reported as still open. Then it answers out loud and on the bar.
 
 **How clicking works.** Windows keeps a list of the names of buttons, links and files for screen readers, called UI Automation. Ultron asks for that list and matches the name you said, so there are no screenshots and no picture model. It starts reading when you press F8, so the list is usually ready when you let go. If several things match, each gets a number to say. Just before clicking, it looks the thing up again and makes sure nothing covers it.
@@ -148,14 +148,17 @@ The full list is in [docs/DECISIONS.md](docs/DECISIONS.md).
 | If an app asks to save, Ultron asks you | It says which text it is about and waits for "save", "don't save" or "cancel". A plain "yes" or "no" never throws text away | One question for every unsaved text |
 | The bar can never be clicked or take focus | If it took focus, dictated text would go into the bar | It is display only, with no buttons |
 | Typing into a named box is checked afterwards | Ultron reads the box to see that the text arrived. If not, it says so and does not press Enter | Some apps hide their text, so it can only say "please check" |
-| It never clicks Delete, Uninstall, Buy or Pay | One misheard word must not cost a file or money. Send, Remove, Sign out and Close ask first. A "Yes" in a delete question is refused too | You click those yourself. It judges by English names, so a button with a misleading name can get past it |
+| Unknown buttons ask first. Paying and deleting are refused | A list of bad words can never be complete: "Order now" and "Force push" got through the first version. Now only known harmless names, such as Search, Back or Play, and links to another page are clicked at once | More questions: 24 of 100 clickable things on ten everyday pages, up from 19 |
+| A link is judged by its name and by where it leads | Asking before every link would make browsing useless. An address with a word like "checkout" or "delete" in it, or one that downloads a program, asks first | A page can lie about where a link leads |
+| Enter asks first, except in plain writing apps and search boxes | Enter can run a command in a code editor or send a message in a chat | One more "yes" in most programs |
+| Hands-free asks before every Enter | Anyone in the room can speak | That person can also say "yes" |
 | Clicking reads names from Windows, not from a picture | Screen readers use the same information. It takes about 0.1 seconds and needs no extra model | It cannot see things an app does not name, such as text inside a picture or a game |
 | It never types into a password box | A misheard password helps nobody, and the text would appear on screen | You type passwords yourself |
 | Installers never open by voice | "Uninstall Node.js" is a normal Start menu entry, and opening it starts the uninstaller | You open those yourself |
 | One "don't" cancels the whole sentence | Doing nothing is easy to fix. Doing half of a cancelled sentence is not | You may have to repeat yourself |
 | Fixed rules first, then a small model that can only point at a known command | The same words always do the same thing, and the model cannot invent an action. It asks before it acts | About 335 MB of memory, and one more "yes" for new wordings |
 | The model never sees a sentence with "don't" | It rated "don't lock the computer" 0.91 for locking the computer | Those sentences get no help from the model |
-| Block typing, pasting and closing in terminals | Typed text could run as a command | You can't dictate into a terminal |
+| Block typing, clicking, Enter, pasting and closing in terminals and the Run box | Typed text could run as a command | You can't dictate into a terminal |
 | Check the browser by process name, not title | A file called "Brave new world.txt" could fool a title check | New browsers must be added to `config.toml` |
 | Log timings, never words | Voice commands can be private | Harder to see what went wrong later |
 
@@ -192,7 +195,7 @@ The blind sentences were written by a separate AI agent that had not seen the co
 - These scores were measured while the computer voices still ended with a natural pause. The test now cuts that off, as a talk key does. Blind set 3 keeps its clean score with the fix (62 right) and drops to 28 without it. The noisy practice set fell from 36 to 31 of 38 on this harder test.
 - Speech-to-text usually takes 0.25 to 0.45 seconds.
 
-**Unit tests:** 825 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser. Clicking was tried on a test page in a real browser (26 of 26 checks, about 0.1 seconds each), and in Calculator and File Explorer (7 of 7).
+**Unit tests:** 905 passed, and `ruff check .` is clean. They use fake keyboards, microphones and windows. Closing by name was also checked once with real Windows messages on small test windows. Finding and reading text boxes was checked on real Windows text boxes. On 26 December the full chain also ran on real windows: apps opened in front 10 of 10 times, and typing into boxes and searching YouTube in the same tab worked in a real browser. Clicking was tried on a test page in a real browser (26 of 26 checks, about 0.1 seconds each), and in Calculator and File Explorer (7 of 7).
 
 **Speed under stress**, measured on this laptop before and after fixing what the stress tests found:
 
@@ -236,6 +239,8 @@ Most of this has not been tried with a live microphone since it was finished.
 - Hands-free mode with `--live`, and reading the screen while you talk with a real key press
 
 **Known limits**
+- These still get past the safety check: a button that says it only opens a menu, a list row or a checkbox with an unknown name, and a link whose page does something else than its address says
+- A terminal that Ultron does not know still takes typed text, but Enter asks first. The same is true for the terminal inside a code editor, where a paste with several lines could run
 - About one in five unseen wordings is still missed or misread, even in clean audio, and about a quarter need a "yes" first
 - It mishears some names, such as "GitHub" and "Goa", more often in noise
 - Real-voice results so far come from one speaker and 30 short lines

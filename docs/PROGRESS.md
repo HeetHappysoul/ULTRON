@@ -219,3 +219,17 @@
 - Typing into a new window now takes about 0.75 seconds, 0.3 more than before.
 - `ruff check .` clean and `pytest` 825 passed. No new packages.
 - Needs hardware check: the same conversation with a real microphone.
+
+## 2026-12-30 | T23 — Safety review fixed
+- Created branch `task/T23-safer-buttons` from `task/T22-save-question`, which is not merged yet.
+- Confirmed on the real PC first, typing only "hello": Git Bash, Python in a console, PowerShell ISE, the Run box and VS Code all took the text and Enter. On a test page, 15 of 16 risky buttons were clicked at once, with the key and hands-free.
+- 15 failing tests were added before the change.
+- After the change, in the same windows: the four terminals and the Run box refuse both. VS Code takes text and asks before Enter. Of the 16 buttons, 14 are refused and 2 ask. Search, Next, Play and Downloads are still clicked at once.
+- Not tested for real, because they are not installed: Cursor, PuTTY, WezTerm and Alacritty. They are covered by tests with pretend windows.
+- Questions, before and after: everyday list of 66 clicks 5 and 15 (written before the rules). Ten public pages that were not used for the design, 1,101 clickable things: 206 and 266. Six pages used for the design, 591 things: 81 and 110. The page lists are not in the repository, because they show the area where they were recorded.
+- Unchanged: blind set 4 (72 and 67 of 100), the clicks set, hands-free, the human's recordings 30 of 30, and 401 older sentences.
+- The browser check (26 of 26) now needs a "yes" for its made-up buttons and "#" links. Calculator and File Explorer 7 of 7.
+- The Windows user name and folder in SYSTEM_CHANGES are replaced by a neutral path. Older commits still show them.
+- `docs/DEMO.md`: a 60 second demo script.
+- `ruff check .` clean and `pytest` 905 passed. No new packages.
+- Needs hardware check: hands-free with a real microphone, and the demo.

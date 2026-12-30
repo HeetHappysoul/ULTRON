@@ -346,3 +346,19 @@
 ## 2026-12-27 | T22 | "In Notepad" means the one in front, or a new one
 - **Choice:** Never bring an older Notepad window forward to type into it. "Open Notepad" also waits for its new window if Notepad was already in front.
 - **Why:** The older window may hold the user's notes.
+
+## 2026-12-30 | T23 | Safe names instead of forbidden names
+- **Choice:** A button is clicked at once only if its whole name is made of known harmless words, or if Windows says that it only opens a menu. Every other button asks. Words for paying and deleting are still refused.
+- **Why:** The old list of bad words let 15 of 16 risky buttons through on a test page: only "Delete" was stopped.
+- **Left out on purpose:** "Open" (it could start a downloaded program) and "Print".
+- **Refused or asked:** Moving money or losing data is refused. "Book now" and "Revoke" ask, because they are often harmless.
+
+## 2026-12-30 | T23 | Links
+- **Choice:** A link to a normal web address is clicked at once. It asks if the address is missing or ends in "#", if a short part of it says "delete", "checkout", "logout" and so on, or if it ends in a program such as .exe. A risky name still counts, whatever the address is.
+- **Why:** On ten everyday pages, 443 of 1,101 clickable things were links. Asking for all of them would make browsing useless. With this rule 45 ask, up from 24.
+
+## 2026-12-30 | T23 | Enter
+- **Choice:** Blocked in terminals and the Run box. At once in Notepad, WordPad and Word, and in a browser when the cursor is in a search box or on something that may be clicked at once. Everywhere else it asks.
+- **Terminals:** Known by program name, and by the kind of window. The second catches any program in a classic console, such as python.exe.
+- **Code editors need no list:** they are simply not on the short list of programs where Enter is harmless. File Explorer is not on it either, because its address bar can start programs.
+- **Hands-free:** Every "press enter" asks. A search that Ultron does itself still presses Enter in the browser's address bar, because it only sends the address that Ultron has just typed and checked.

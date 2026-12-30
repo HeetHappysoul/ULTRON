@@ -50,6 +50,7 @@ def _make_config(
             focus_timeout_s=focus_timeout_s,
             poll_interval_ms=poll_interval_ms,
             browser_processes=("chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"),
+            enter_processes=("notepad.exe",),
             no_type_processes=(
                 "windowsterminal.exe",
                 "powershell.exe",
@@ -403,7 +404,7 @@ def test_cli_prints_dry_run_json(
     assert payload["action"] == {"action": "close_tab"}
     assert payload["plan"] == [
         {"step": "RequireBrowser", "files": False},
-        {"step": "Hotkey", "keys": ["ctrl", "w"]},
+        {"step": "Hotkey", "keys": ["ctrl", "w"], "sure": False},
     ]
 
 

@@ -19,6 +19,7 @@ _EXPECTED_EXECUTOR_KEYS = frozenset(
         "poll_interval_ms",
         "browser_processes",
         "no_type_processes",
+        "enter_processes",
     }
 )
 _EXPECTED_APP_ENTRY_KEYS = frozenset({"target", "window_title"})
@@ -77,6 +78,7 @@ class ExecutorConfig:
     poll_interval_ms: int
     browser_processes: tuple[str, ...]
     no_type_processes: tuple[str, ...]
+    enter_processes: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -346,6 +348,9 @@ def load_config(path: Path) -> Config:
         ),
         no_type_processes=_require_str_tuple(
             executor_table, "[executor]", "no_type_processes"
+        ),
+        enter_processes=_require_str_tuple(
+            executor_table, "[executor]", "enter_processes"
         ),
     )
 

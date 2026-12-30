@@ -77,6 +77,7 @@ class Hotkey:
     """Press a chord of keys."""
 
     keys: tuple[str, ...]
+    sure: bool = False  # The user said yes to exactly this.
 
 
 @dataclass(frozen=True)
@@ -214,6 +215,12 @@ _EDIT_KEYS: dict[str, tuple[str, ...]] = {
     "save": ("ctrl", "s"),
     "enter": ("enter",),
 }
+# Kinds of windows that belong to terminals, whatever program runs in them.
+_TERMINAL_CLASSES = frozenset(
+    ["consolewindowclass", "cascadia_hosting_window_class", "mintty", "putty", "kitty",
+     "virtualconsoleclass"]
+)
+_DIALOG_CLASS = "#32770"  # From File Explorer, this is the Windows Run box.
 _FOCUS_WAIT_S = 1.0
 _CONFIRM_WAIT_S = 2.0
 _PAGE_SETTLE_S = 1.0
@@ -287,6 +294,7 @@ def plan(
     action: Action, config: Config, catalog: AppCatalog = _NO_APPS
 ) -> list[Step]:
     """Convert a validated Action into a step-by-step execution plan."""
+    sure = "sure" in action.args
     if action.kind is ActionType.OPEN_APP:
         app_name = action.args["app"]
         app_entry = config.apps.get(app_name)
@@ -366,7 +374,7 @@ def plan(
                 action.args["target"],
                 action.args.get("how", ""),
                 int(action.args.get("nth", "0")),
-                "sure" in action.args,
+                sure,
             )
         ]
 
@@ -384,10 +392,10 @@ def plan(
 
     if action.kind is ActionType.PRESS_KEY:
         times = int(action.args.get("times", "1"))
-        return [RequireAnyWindow(), *[Hotkey((action.args["key"],))] * times]
+        return [RequireAnyWindow(), *[Hotkey((action.args["key"],), sure)] * times]
 
     if action.kind is ActionType.EDIT:
-        return [RequireAnyWindow(), Hotkey(_EDIT_KEYS[action.args["command"]])]
+        return [RequireAnyWindow(), Hotkey(_EDIT_KEYS[action.args["command"]], sure)]
 
     if action.kind is ActionType.WINDOW:
         command = action.args["command"]
@@ -457,9 +465,13 @@ class OSBackend(Protocol):
 
     def focused(self) -> Target | None: ...
 
+    def more_about(self, target: Target) -> Target: ...
+
     def foreground_title(self) -> str: ...
 
     def foreground_process(self) -> str: ...
+
+    def foreground_class(self) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -498,6 +510,8 @@ class Executor:
         self._numbers_until = 0.0
         self._numbers_window = 0
         self._asked: tuple[ClickOn, Target, int] | None = None
+        self._key_asked: tuple[tuple[str, ...], int, tuple[str, str]] | None = None
+        self._careful = False
         self._acted_at = -math.inf
         self._awake: dict[int, tuple[float, float]] = {}  # Window: first and last look.
         self._ahead: tuple[int, float, list[Target]] | None = None
@@ -517,7 +531,9 @@ class Executor:
     def _is_terminal(self, app: InstalledApp, windows: Sequence[WindowInfo]) -> bool:
         blocked = {p.lower() for p in self._config.executor.no_type_processes}
         own_program = app.app_id.lower().rsplit("\\", 1)[-1]
-        return own_program in blocked or any(w.process in blocked for w in windows)
+        return own_program in blocked or any(
+            w.process in blocked or w.window_class.lower() in _TERMINAL_CLASSES for w in windows
+        )
 
     def _close_app(self, app: InstalledApp) -> tuple[str, str] | None:
         windows = self._backend.app_windows(app)
@@ -804,9 +820,14 @@ class Executor:
             marks = [(n, t.rect[0], t.rect[1]) for n, t in enumerate(self._numbered, start=1)]
             self.on_numbers(marks)
 
-    def _in_terminal(self) -> bool:
-        proc = self._backend.foreground_process().strip().lower()
-        return proc in {p.lower() for p in self._config.executor.no_type_processes}
+    def _in_terminal(self, proc: str | None = None) -> bool:
+        """True for a terminal or the Run box: there, text can run as a command."""
+        if proc is None:
+            proc = self._backend.foreground_process().strip().lower()
+        if proc in {p.lower() for p in self._config.executor.no_type_processes}:
+            return True
+        kind = self._backend.foreground_class().lower()
+        return kind in _TERMINAL_CLASSES or (kind == _DIALOG_CLASS and proc == "explorer.exe")
 
     def look_ahead(self) -> None:
         """Look at the window in front while the user is still talking.
@@ -950,17 +971,53 @@ class Executor:
         if how != "right" and is_agreeing(target):
             around = [text.name for text in self._backend.targets(words=True)]
             return danger_of_yes([self._backend.foreground_title(), *around])
-        return danger(target, how)
+        return danger(self._backend.more_about(target), how)
 
     def _press(self, step: Hotkey) -> tuple[str, str] | None:
-        """Press keys, unless Enter or space would press a button that deletes."""
-        if step.keys in (("enter",), ("space",)):
-            target = self._backend.focused()
-            pressed = target is not None and target.role != "box"
-            if target is not None and pressed and self._risk(target) == "refuse":
-                return ("failed", f"will not click: {target.name[:_MAX_BOX_NAME]}")
+        """Press keys. Enter and space can press a button, send a message or run code."""
+        if step.keys not in (("enter",), ("space",)):
+            self._backend.hotkey(*step.keys)
+            return None
+        target = self._backend.focused()
+        place = (target.name, target.role) if target is not None else ("", "")
+        asked = (step.keys, self._backend.foreground_window(), place)
+        if step.sure:
+            if asked != self._key_asked:
+                return ("failed", "screen changed")
+        else:
+            on_button = target is not None and target.role != "box"
+            risk = self._risk(target) if target is not None and on_button else ""
+            if risk == "refuse":
+                return ("failed", f"will not click: {place[0][:_MAX_BOX_NAME]}")
+            if step.keys == ("space",):
+                ask = bool(risk) and place[1] != "area"  # On a page, space only scrolls.
+            else:
+                ask = bool(risk) or self._enter_may_act(target)
+            if ask:
+                self._key_asked = asked
+                return ("confirm", self._where_enter_goes(place[0] if on_button else ""))
         self._backend.hotkey(*step.keys)
         return None
+
+    def _enter_may_act(self, target: Target | None) -> bool:
+        """False only where Enter is known to be harmless."""
+        if self._careful:
+            return True
+        proc = self._backend.foreground_process().strip().lower()
+        if proc in {p.lower() for p in self._config.executor.enter_processes}:
+            return False
+        if proc not in {p.lower() for p in self._config.executor.browser_processes}:
+            return True
+        if target is None:
+            return True
+        # In a browser, Enter in a chat box sends the message. A search box is fine.
+        return target.role == "box" and not is_search_box(TextBox(0, target.name))
+
+    def _where_enter_goes(self, button: str) -> str:
+        if button:
+            return f"on {button[:_MAX_BOX_NAME]}"
+        program = self._backend.foreground_title().rsplit(" - ", 1)[-1].strip()
+        return f"in {program[:_MAX_BOX_NAME]}" if program else ""
 
     def _click_target(self, target: Target, how: str) -> tuple[str, str] | None:
         if self._cancel_event.is_set():
@@ -975,6 +1032,8 @@ class Executor:
             self._new_window = False
             self._poll(lambda: self._backend.focus_shows("") is not None, _CURSOR_WAIT_S)
             self._sleep(_SETTLE_S)
+            if self._in_terminal():
+                return ("failed", "typing into a terminal is blocked")
         window = self._backend.foreground_window()
         failure = self._type_chunked(text, window)
         if failure is not None:
@@ -1053,9 +1112,7 @@ class Executor:
             if not title or title == _DESKTOP_TITLE:
                 return ("failed", "no window in focus")
             proc = self._backend.foreground_process().strip().lower()
-            if not proc or proc in {
-                p.lower() for p in self._config.executor.no_type_processes
-            }:
+            if not proc or self._in_terminal(proc):
                 return ("failed", "closing a terminal is blocked")
             return None
         if isinstance(step, RequireBrowser):
@@ -1071,8 +1128,7 @@ class Executor:
             if not title.strip():
                 return ("failed", "no window in focus")
             proc = self._backend.foreground_process().strip().lower()
-            blocked = {p.lower() for p in self._config.executor.no_type_processes}
-            if proc and proc in blocked:
+            if self._in_terminal(proc):
                 return ("failed", "typing into a terminal is blocked")
             return None
         if isinstance(step, WaitForeground):
@@ -1085,8 +1141,12 @@ class Executor:
             return None
         return ("failed", f"unsupported step: {type(step).__name__}")
 
-    def execute(self, action: Action) -> ExecResult:
-        """Plan and execute an Action safely."""
+    def execute(self, action: Action, *, careful: bool = False) -> ExecResult:
+        """Plan and execute an Action safely.
+
+        careful: ask before every Enter. For hands-free use and words that were unclear.
+        """
+        self._careful = careful
         if action.kind is ActionType.NONE:
             return ExecResult(
                 status="skipped",
@@ -1230,6 +1290,12 @@ class _DryRunOnlyBackend:
 
     def foreground_title(self) -> str:
         raise AssertionError("dry-run CLI must never call foreground_title")
+
+    def foreground_class(self) -> str:
+        raise RuntimeError("backend not available")
+
+    def more_about(self, target: Target) -> Target:
+        raise RuntimeError("backend not available")
 
     def foreground_process(self) -> str:
         raise AssertionError("dry-run CLI must never call foreground_process")
