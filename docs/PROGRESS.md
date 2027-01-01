@@ -233,3 +233,7 @@
 - `docs/DEMO.md`: a 60 second demo script.
 - `ruff check .` clean and `pytest` 905 passed. No new packages.
 - Needs hardware check: hands-free with a real microphone, and the demo.
+
+## 2027-01-01 | T22 and T23 merged
+- Merged into `main` after the human said "push".
+- Not tried live yet: the save question, hands-free asking before Enter, and the demo.
